@@ -1,184 +1,177 @@
 # Notifications
 
-Docker-Sentinel supports seven notification providers and offers fine-grained control over when and how notifications are sent.
+Docker-Sentinel supports seven notification providers with per-event filtering, per-container overrides, smart deduplication, and a configurable daily digest.
 
-## Notification Providers
+![Settings - Notifications](https://raw.githubusercontent.com/Will-Luck/Docker-Sentinel/main/docs/screenshots/settings-notifications.png)
 
-| Provider | Configuration | Use Case |
-|----------|---------------|----------|
-| **Gotify** | Server URL + token | Self-hosted push notifications |
-| **Slack** | Webhook URL | Team collaboration channels |
-| **Discord** | Webhook URL | Community servers and team chat |
-| **Ntfy** | Topic URL | Simple HTTP push notifications |
-| **Telegram** | Bot token + chat ID | Personal or group messages |
-| **Pushover** | User key + API token | Mobile push notifications |
-| **Generic Webhook** | URL + custom headers | Integration with any HTTP endpoint |
+## Providers
 
-## Configuring Channels
-
-### Via Web UI
+### Adding a Notification Channel
 
 1. Navigate to **Settings > Notification Channels**
 2. Click **Add Channel**
-3. Select provider type
-4. Enter provider-specific configuration
-5. Choose which events to receive (see Event Types below)
-6. Click **Test** to verify configuration
+3. Select the provider type
+4. Enter the required settings (see table below)
+5. Choose which [event types](#event-types) to receive
+6. Click **Test** to send a test notification and verify the configuration
 7. Click **Save**
 
-### Via Environment Variables (Legacy)
+You can add multiple channels of the same type (e.g. two Slack webhooks for different channels) and configure different event filters for each.
 
-Gotify and webhook providers can be configured via environment variables:
+### Required Settings by Provider
 
-```yaml
-environment:
-  - SENTINEL_GOTIFY_URL=https://gotify.example.com
-  - SENTINEL_GOTIFY_TOKEN=Aqt1vWxyz
-  - SENTINEL_WEBHOOK_URL=https://webhook.example.com/sentinel
-  - SENTINEL_WEBHOOK_HEADERS=Authorization:Bearer token123
-```
-
-Channels configured via the web UI take precedence over environment variables.
+| Provider | Required Settings | Notes |
+|----------|-------------------|-------|
+| **Gotify** | Server URL, application token | Self-hosted push notification server |
+| **Slack** | Incoming webhook URL | Create via Slack App > Incoming Webhooks |
+| **Discord** | Webhook URL | Create via Server Settings > Integrations > Webhooks |
+| **Ntfy** | Server URL, topic, priority | Works with ntfy.sh or self-hosted ntfy |
+| **Telegram** | Bot token, chat ID | Create bot via @BotFather, get chat ID via @userinfobot |
+| **Pushover** | Application token, user key | Register app at pushover.net |
+| **Webhook** | URL, optional custom headers | Generic HTTP POST with JSON payload |
 
 ## Event Types
 
-Each notification channel can filter events independently:
+Each notification channel can independently filter which events it receives:
 
 | Event | When Triggered |
 |-------|----------------|
-| `update_available` | New image version detected |
-| `update_started` | Update begins (container stop) |
-| `update_succeeded` | Update completed successfully |
-| `update_failed` | Update failed validation |
-| `rollback_succeeded` | Rollback to previous snapshot completed |
-| `rollback_failed` | Rollback failed |
-| `container_state` | Container stopped or started unexpectedly |
+| `update_available` | New image version detected during a scan |
+| `update_started` | Update process has begun (container stop) |
+| `update_succeeded` | Update completed and passed health checks |
+| `update_failed` | Update failed (image pull error, creation error, health check failure) |
+| `rollback_succeeded` | Container rolled back to previous snapshot successfully |
+| `rollback_failed` | Rollback itself failed (requires manual intervention) |
+| `container_state` | Container started or stopped unexpectedly |
 
-Enable or disable each event type per channel from the **Settings > Notification Channels** page.
+Configure event filters per channel from **Settings > Notification Channels**. For example, you might send only failures to Slack while sending everything to a webhook for logging.
 
 ## Notification Modes
 
-Sentinel supports four notification modes that control message frequency and aggregation:
+Control how frequently each container triggers notifications. Set a global default from **Settings > Notification Behaviour**, or override per container.
 
-| Mode | Behaviour | Best For |
-|------|-----------|----------|
-| **Immediate + Summary** (default) | Deduplicated immediate alerts + daily digest | Production environments |
-| **Every Scan** | Alert on every scan cycle when updates are available | High-priority services |
-| **Summary Only** | Daily digest only, no immediate alerts | Low-priority or noisy environments |
-| **Silent** | No notifications | Monitoring-only mode |
+| Mode | Behaviour |
+|------|-----------|
+| **Immediate + summary** | Deduplicated alert when update is first detected, plus a scheduled digest. Will not re-alert for the same update on subsequent scans. |
+| **Every scan** | Alert on every scan cycle that detects the update, even if already notified. No digest included. |
+| **Summary only** | No immediate alerts. Updates are included in the daily digest only. |
+| **Silent** | No notifications of any kind for this container. |
 
-### Deduplication
+### Deduplication (Immediate + Summary Mode)
 
-In **Immediate + Summary** mode, Sentinel prevents duplicate notifications:
-- If an update is pending and no state change occurs, no additional notification is sent
-- State changes (new update available, update started, update completed) always trigger notifications
-- The daily digest includes all pending and completed updates regardless of immediate notifications
+In the default mode, Sentinel tracks which updates it has already notified about:
 
-## Setting Notification Behaviour
+- First detection of a new version: immediate notification sent
+- Subsequent scans finding the same version: no duplicate notification
+- Version changes (newer version appears): new notification sent
+- State changes (update started, completed, failed): always notified regardless
 
-### Global Default
+Clear all deduplication state via the API: `DELETE /api/notify-states`.
 
-Set the default behaviour for all containers from **Settings > Notification Behaviour**:
+## Per-Container Overrides
 
-1. Select the desired mode from the dropdown
-2. Changes apply to all containers unless overridden
+Override the global notification mode for specific containers:
 
-### Per-Container Overrides
+### Via Container Detail Page
 
-Override notification behaviour for specific containers:
-
-#### Via Dashboard
-
-1. Expand the container accordion panel
-2. Navigate to the **Notifications** section
+1. Navigate to the [container detail](Container-Detail) page
+2. Open the **Notification Preferences** section
 3. Select the desired mode
 4. Click **Save**
 
-#### Via Settings Page
+### Via Settings Page
 
 1. Navigate to **Settings > Per-Container Overrides**
 2. Click **Add Override**
-3. Select the container
-4. Choose the notification mode
-5. Click **Save**
+3. Select the container and choose the notification mode
+4. Click **Save**
 
 Per-container overrides are persistent and survive container recreation.
 
+### Via API
+
+```bash
+# Set per-container notification mode
+curl -X POST -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"mode": "digest_only"}' \
+  https://sentinel.example.com/api/containers/nginx/notify-pref
+
+# Get per-container notification mode
+curl -H "Authorization: Bearer <token>" \
+  https://sentinel.example.com/api/containers/nginx/notify-pref
+
+# Get all per-container overrides
+curl -H "Authorization: Bearer <token>" \
+  https://sentinel.example.com/api/settings/container-notify-prefs
+```
+
 ## Daily Digest
+
+The digest is a consolidated summary of all update activity, sent at a configurable time and frequency.
 
 ### Configuration
 
-The daily digest sends a consolidated summary of all update activity:
+| Setting | Default | Description |
+|---------|---------|-------------|
+| **Digest enabled** | `true` | Enable or disable the scheduled digest |
+| **Digest time** | `09:00` | Time of day to send the digest (server local time) |
+| **Digest interval** | `24h` | How often to send (e.g. `24h` for daily, `168h` for weekly) |
 
-- **Default time**: 09:00 (server local time)
-- **Frequency**: Daily (configurable to weekly or monthly)
-- **Content**: Pending updates, completed updates, failed updates, rollbacks
+Configure from **Settings > Notification Behaviour** or via the API:
 
-Configure from **Settings > Notification Behaviour**:
-
-```yaml
-Daily Digest Time: 09:00
-Frequency: Daily
-Include Pending: Yes
-Include Completed: Yes
-Include Failed: Yes
+```bash
+curl -X POST -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"digest_enabled": true, "digest_time": "09:00", "digest_interval": "24h"}' \
+  https://sentinel.example.com/api/settings/digest
 ```
 
 ### Digest Content
 
 The digest includes:
-- **Pending Updates** — containers with available updates awaiting approval
-- **Completed Updates** — successful updates since last digest
-- **Failed Updates** — update failures requiring attention
-- **Rollbacks** — any rollbacks performed since last digest
 
-## Dashboard Banner
+- **Pending updates** -- containers with available updates awaiting approval
+- **Completed updates** -- successful updates since the last digest
+- **Failed updates** -- update failures requiring attention
+- **Rollbacks** -- any rollbacks performed since the last digest
 
-When updates are pending, a dismissible banner appears at the top of the dashboard:
+### Trigger Manually
 
-- Shows count of pending updates
-- Click to navigate to update queue
-- Dismiss button hides banner until next scan
+Send an immediate digest without waiting for the scheduled time:
 
-Banner behaviour is configurable from **Settings > Notification Behaviour**.
+```bash
+curl -X POST -H "Authorization: Bearer <token>" \
+  https://sentinel.example.com/api/digest/trigger
+```
 
 ## Testing Notifications
 
-Each notification channel has a **Test** button that sends a sample notification to verify configuration:
+Each notification channel has a **Test** button that sends a sample notification:
 
 1. Navigate to **Settings > Notification Channels**
-2. Find the channel to test
+2. Find the channel you want to test
 3. Click **Test**
 4. Check your notification destination for the test message
 
 Test notifications are clearly marked and do not represent actual update events.
 
-## Multi-Provider Setup
+## Legacy Environment Variables
 
-Sentinel supports multiple channels of the same type:
+Gotify and webhook providers can be configured via environment variables for backwards compatibility:
 
-- **Example**: Send critical events to Gotify, summaries to Slack, and container state changes to a webhook
-- Configure separate channels with different event filters
-- Each channel operates independently
+```bash
+-e SENTINEL_GOTIFY_URL=http://gotify.example.com \
+-e SENTINEL_GOTIFY_TOKEN=your-app-token \
+-e SENTINEL_WEBHOOK_URL=https://webhook.example.com/sentinel \
+-e SENTINEL_WEBHOOK_HEADERS="Authorization:Bearer token123,X-Custom-Header:value"
+```
 
-## Troubleshooting
+Channels configured via the web UI take precedence over environment variables. The web UI is recommended for new setups as it supports all seven providers and per-event filtering.
 
-### Not Receiving Notifications
+## See Also
 
-1. Check channel configuration from **Settings > Notification Channels**
-2. Verify event types are enabled for the channel
-3. Use the **Test** button to verify provider reachability
-4. Check Sentinel logs for error messages
-5. Ensure notification mode is not set to **Silent**
-
-### Duplicate Notifications
-
-- Verify only one channel is configured per provider
-- Check for both environment variable and web UI configurations (web UI takes precedence)
-- Ensure **Every Scan** mode is not enabled unless required
-
-### Missing Digest
-
-- Verify digest is enabled from **Settings > Notification Behaviour**
-- Check configured digest time matches expected delivery time
-- Ensure at least one channel is configured to receive digest events
+- [Configuration](Configuration) -- all environment variables
+- [Container Detail](Container-Detail) -- per-container notification overrides
+- [REST API](REST-API) -- notification API endpoints
+- [Troubleshooting](Troubleshooting) -- notification debugging

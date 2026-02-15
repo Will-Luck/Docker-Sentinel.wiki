@@ -1,18 +1,24 @@
-**Docker-Sentinel**
+**[Home](Home)**
 
-- [[Home]]
-- [[Installation]]
-- [[Configuration]]
-- [[Authentication]]
-- [[Update Policies]]
-- [[Registry Management]]
-- [[Notifications]]
-- [[Web Dashboard]]
-- [[REST API]]
-- [[Screenshots]]
+---
 
-**Links**
+**Getting Started**
+- [Installation](Getting-Started)
 
-- [GitHub Repository](https://github.com/Will-Luck/Docker-Sentinel)
-- [Releases](https://github.com/Will-Luck/Docker-Sentinel/releases)
-- [Report a Bug](https://github.com/Will-Luck/Docker-Sentinel/issues/new)
+**Using Sentinel**
+- [Dashboard](Dashboard)
+- [Update Policies](Update-Policies)
+- [Pending Updates](Pending-Updates)
+- [History & Logs](History-and-Logs)
+- [Container Detail](Container-Detail)
+
+**Configuration**
+- [Environment Variables](Configuration)
+- [Notifications](Notifications)
+- [Authentication](Authentication)
+- [Container Labels](Container-Labels)
+
+**Advanced**
+- [Lifecycle Hooks, Metrics &amp; More](Advanced-Features)
+- [REST API Reference](REST-API)
+- [Troubleshooting](Troubleshooting)

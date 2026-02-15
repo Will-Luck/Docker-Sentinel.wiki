@@ -1,159 +1,171 @@
-# Docker-Sentinel REST API Reference
+# REST API Reference
+
+All Docker-Sentinel dashboard functionality is exposed as JSON REST endpoints. This page is the complete API reference.
 
 ## Authentication
 
-When authentication is enabled, all API endpoints require authentication via one of these methods:
+When [authentication](Authentication) is enabled, all API endpoints require one of these methods:
 
-- **Session cookie**: Automatically set after successful login at `/login`
-- **Bearer token**: Include `Authorization: Bearer <token>` header (create tokens at `/api/auth/tokens`)
+| Method | How to Use |
+|--------|-----------|
+| **Session cookie** | Automatically set after successful login at `/login`. Include cookies in requests. |
+| **API token** | Include `Authorization: Bearer <token>` header. Create tokens from Account page or `POST /api/auth/tokens`. |
+| **No auth** | When `SENTINEL_AUTH_ENABLED=false`, all endpoints are accessible without authentication. |
 
 Unauthenticated requests return `401 Unauthorized` when auth is enabled.
 
-All responses are JSON unless noted (HTML partials, SSE streams).
+### CSRF Protection
 
-## Server-Sent Events (SSE)
+All POST/PUT/DELETE requests require a CSRF token when using session (cookie) authentication:
 
-The `/api/events` endpoint streams real-time updates using Server-Sent Events. Connect once and receive push notifications for container state changes, updates, policy changes, and queue modifications.
+1. Extract the CSRF token from the `X-CSRF-Token` response header or `sentinel_csrf` cookie
+2. Include it in the `X-CSRF-Token` request header
 
-**Event format:**
-```
-event: <event-type>
-data: <json-payload>
-
-```
-
-**Event types:**
-- `connected` - Initial handshake event (empty payload)
-- `container_update` - Container update started/completed
-- `container_state` - Container started/stopped/restarted
-- `policy_change` - Container policy modified
-- `queue_change` - Update added/removed from queue
-- `scan_complete` - Registry scan finished
-
-**Example payload:**
-```json
-{
-  "type": "container_update",
-  "container_name": "gitea",
-  "message": "Update complete: gitea",
-  "timestamp": "2026-02-14T10:30:45Z"
-}
-```
+Bearer token authentication bypasses CSRF checks.
 
 ## Containers
 
-| Method | Endpoint | Description | Permission |
-|--------|----------|-------------|------------|
-| GET | `/api/containers` | List all containers with policy, status, and registry info | containers.view |
-| GET | `/api/containers/{name}` | Container detail (history, snapshots, versions) | containers.view |
-| GET | `/api/containers/{name}/versions` | Available image versions from registry | containers.view |
-| GET | `/api/containers/{name}/row` | HTML partial for live SSE row update | containers.view |
-| GET | `/api/containers/{name}/ghcr` | GHCR alternative info for this container | containers.view |
-| GET | `/api/containers/{name}/notify-pref` | Per-container notification mode | settings.view |
-| POST | `/api/containers/{name}/policy` | Set policy override. Body: `{"policy": "auto\|manual\|pinned"}` | containers.manage |
-| DELETE | `/api/containers/{name}/policy` | Remove policy override (fall back to label) | containers.manage |
-| POST | `/api/containers/{name}/rollback` | Rollback to last snapshot | containers.rollback |
-| POST | `/api/containers/{name}/restart` | Restart container | containers.manage |
-| POST | `/api/containers/{name}/stop` | Stop container | containers.manage |
-| POST | `/api/containers/{name}/start` | Start container | containers.manage |
-| POST | `/api/containers/{name}/switch-ghcr` | Switch image to GHCR alternative | containers.update |
-| POST | `/api/containers/{name}/notify-pref` | Set notification mode. Body: `{"mode": "default\|every_scan\|digest_only\|muted"}` | settings.modify |
-| POST | `/api/check/{name}` | Manual registry check for single container | containers.update |
-| POST | `/api/update/{name}` | Trigger immediate update | containers.update |
-| POST | `/api/approve/{name}` | Approve queued update | containers.approve |
-| POST | `/api/reject/{name}` | Reject queued update | containers.approve |
-| POST | `/api/ignore/{name}` | Ignore this version (skip update) | containers.approve |
-| POST | `/api/bulk/policy` | Bulk policy change. Body: `{"containers": [...], "policy": "...", "confirm": true}` | containers.manage |
-| POST | `/api/scan` | Trigger full scan immediately | containers.update |
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/containers` | List all containers with policy, status, and registry info |
+| `GET` | `/api/containers/{name}` | Container detail (history, snapshots, versions) |
+| `GET` | `/api/containers/{name}/versions` | Available image versions from registry |
+| `GET` | `/api/containers/{name}/row` | HTML partial for live SSE row update |
+| `GET` | `/api/containers/{name}/ghcr` | GHCR alternative info for this container |
+| `GET` | `/api/containers/{name}/notify-pref` | Per-container notification mode |
+| `POST` | `/api/containers/{name}/policy` | Set policy override |
+| `DELETE` | `/api/containers/{name}/policy` | Remove policy override (fall back to label) |
+| `POST` | `/api/containers/{name}/rollback` | Rollback to last snapshot |
+| `POST` | `/api/containers/{name}/restart` | Restart container |
+| `POST` | `/api/containers/{name}/stop` | Stop container |
+| `POST` | `/api/containers/{name}/start` | Start container |
+| `POST` | `/api/containers/{name}/switch-ghcr` | Switch container image to GHCR alternative |
+| `POST` | `/api/containers/{name}/notify-pref` | Set per-container notification mode |
+| `POST` | `/api/check/{name}` | Manual registry check for single container |
+| `POST` | `/api/update/{name}` | Trigger immediate update |
+| `POST` | `/api/approve/{name}` | Approve queued update |
+| `POST` | `/api/reject/{name}` | Reject queued update |
+| `POST` | `/api/ignore/{name}` | Ignore this specific version (skip update) |
+| `POST` | `/api/bulk/policy` | Bulk policy change for multiple containers |
+| `POST` | `/api/scan` | Trigger a full scan immediately |
 
-**Example: List containers**
+### Examples
+
+**List containers:**
+
 ```bash
-curl -H "Authorization: Bearer <token>" https://sentinel.example.com/api/containers
+curl -H "Authorization: Bearer <token>" \
+  https://sentinel.example.com/api/containers
 ```
 
-**Response:**
 ```json
 [
   {
     "id": "abc123",
-    "name": "gitea",
-    "image": "gitea/gitea:1.21.5",
-    "policy": "manual",
+    "name": "nginx",
+    "image": "nginx:1.25.4",
+    "policy": "auto",
     "state": "running",
     "maintenance": false,
-    "stack": "gitea"
+    "stack": "webstack"
   }
 ]
 ```
 
-**Example: Bulk policy change (preview mode)**
+**Set policy:**
+
 ```bash
 curl -X POST -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
-  -d '{"containers": ["gitea", "nginx"], "policy": "auto", "confirm": false}' \
+  -d '{"policy": "manual"}' \
+  https://sentinel.example.com/api/containers/nginx/policy
+```
+
+**Bulk policy change (preview first, then confirm):**
+
+```bash
+# Preview
+curl -X POST -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"containers": ["nginx", "redis"], "policy": "auto", "confirm": false}' \
+  https://sentinel.example.com/api/bulk/policy
+
+# Confirm
+curl -X POST -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"containers": ["nginx", "redis"], "policy": "auto", "confirm": true}' \
   https://sentinel.example.com/api/bulk/policy
 ```
 
-**Response:**
-```json
-{
-  "mode": "preview",
-  "changes": [
-    {"name": "gitea", "from": "manual", "to": "auto"}
-  ],
-  "blocked": [],
-  "unchanged": [
-    {"name": "nginx", "reason": "already auto"}
-  ]
-}
+**Trigger update:**
+
+```bash
+curl -X POST -H "Authorization: Bearer <token>" \
+  https://sentinel.example.com/api/update/nginx
 ```
 
 ## Queue, History & Logs
 
-| Method | Endpoint | Description | Permission |
-|--------|----------|-------------|------------|
-| GET | `/api/queue` | List pending updates | containers.view |
-| GET | `/api/history` | Update history (last 100 records) | history.view |
-| GET | `/api/logs` | Activity log entries (last 200) | logs.view |
-| GET | `/api/events` | SSE event stream (real-time updates) | containers.view |
-| GET | `/api/last-scan` | Timestamp of last completed scan | containers.view |
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/queue` | List pending updates |
+| `GET` | `/api/history` | Update history |
+| `GET` | `/api/logs` | Activity log entries |
+| `GET` | `/api/events` | SSE event stream (real-time updates) |
+| `GET` | `/api/last-scan` | Timestamp of last completed scan |
 
-**Example: Get queue**
+### Examples
+
+**Get update queue:**
+
 ```bash
-curl -H "Authorization: Bearer <token>" https://sentinel.example.com/api/queue
+curl -H "Authorization: Bearer <token>" \
+  https://sentinel.example.com/api/queue
 ```
 
-**Response:**
 ```json
 [
   {
     "container_id": "abc123",
-    "container_name": "gitea",
-    "current_image": "gitea/gitea:1.21.4",
+    "container_name": "postgres",
+    "current_image": "postgres:16.1",
     "current_digest": "sha256:...",
     "remote_digest": "sha256:...",
     "detected_at": "2026-02-14T10:15:00Z",
-    "newer_versions": ["1.21.5"],
-    "resolved_current_version": "1.21.4",
-    "resolved_target_version": "1.21.5"
+    "newer_versions": ["16.2"],
+    "resolved_current_version": "16.1",
+    "resolved_target_version": "16.2"
   }
 ]
 ```
 
+**Approve all pending updates:**
+
+```bash
+for name in $(curl -s -H "Authorization: Bearer <token>" \
+  https://sentinel.example.com/api/queue | jq -r '.[].container_name'); do
+  curl -X POST -H "Authorization: Bearer <token>" \
+    https://sentinel.example.com/api/approve/$name
+done
+```
+
 ## Settings
 
-| Method | Endpoint | Description | Permission |
-|--------|----------|-------------|------------|
-| GET | `/api/settings` | Current configuration | settings.view |
-| POST | `/api/settings/poll-interval` | Update poll interval. Body: `{"interval": "6h"}` | settings.modify |
-| POST | `/api/settings/default-policy` | Set default policy. Body: `{"policy": "manual"}` | settings.modify |
-| POST | `/api/settings/grace-period` | Set grace period. Body: `{"period": "30s"}` | settings.modify |
-| POST | `/api/settings/pause` | Pause/unpause scheduler. Body: `{"paused": true}` | settings.modify |
-| POST | `/api/settings/filters` | Set container name filters. Body: `{"patterns": [...]}` | settings.modify |
-| POST | `/api/settings/stack-order` | Save custom stack ordering | settings.modify |
-| POST | `/api/settings/latest-auto-update` | Toggle :latest auto-update. Body: `{"enabled": true}` | settings.modify |
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/settings` | Current configuration |
+| `POST` | `/api/settings/poll-interval` | Update poll interval at runtime |
+| `POST` | `/api/settings/default-policy` | Set default policy at runtime |
+| `POST` | `/api/settings/grace-period` | Set grace period at runtime |
+| `POST` | `/api/settings/pause` | Pause or unpause the scheduler |
+| `POST` | `/api/settings/filters` | Set container name filter patterns |
+| `POST` | `/api/settings/stack-order` | Save custom stack ordering |
+| `POST` | `/api/settings/latest-auto-update` | Toggle auto-update for `:latest` tags |
 
-**Example: Set poll interval**
+### Examples
+
+**Set poll interval:**
+
 ```bash
 curl -X POST -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
@@ -161,7 +173,6 @@ curl -X POST -H "Authorization: Bearer <token>" \
   https://sentinel.example.com/api/settings/poll-interval
 ```
 
-**Response:**
 ```json
 {
   "status": "ok",
@@ -170,23 +181,35 @@ curl -X POST -H "Authorization: Bearer <token>" \
 }
 ```
 
+**Pause scanning:**
+
+```bash
+curl -X POST -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"paused": true}' \
+  https://sentinel.example.com/api/settings/pause
+```
+
 ## Notifications
 
-| Method | Endpoint | Description | Permission |
-|--------|----------|-------------|------------|
-| GET | `/api/settings/notifications` | Get notification channels (secrets masked) | settings.view |
-| PUT | `/api/settings/notifications` | Save notification channels | settings.modify |
-| POST | `/api/settings/notifications/test` | Send test notification. Body: `{"id": "channel-id"}` (optional) | settings.modify |
-| GET | `/api/settings/notifications/event-types` | List available event types | settings.view |
-| GET | `/api/settings/digest` | Get digest scheduler config | settings.view |
-| POST | `/api/settings/digest` | Save digest config. Body: `{"digest_enabled": true, "digest_time": "09:00", "digest_interval": "24h", "default_notify_mode": "default"}` | settings.modify |
-| GET | `/api/settings/container-notify-prefs` | All per-container notification modes | settings.view |
-| POST | `/api/digest/trigger` | Trigger immediate digest | settings.modify |
-| GET | `/api/digest/banner` | Pending updates for banner | containers.view |
-| POST | `/api/digest/banner/dismiss` | Dismiss digest banner | containers.view |
-| DELETE | `/api/notify-states` | Clear all notification dedup state | settings.modify |
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/settings/notifications` | Get notification channels (secrets masked) |
+| `PUT` | `/api/settings/notifications` | Save notification channels |
+| `POST` | `/api/settings/notifications/test` | Send a test notification |
+| `GET` | `/api/settings/notifications/event-types` | List available event types |
+| `GET` | `/api/settings/digest` | Get digest scheduler config |
+| `POST` | `/api/settings/digest` | Save digest config (mode, time, interval) |
+| `GET` | `/api/settings/container-notify-prefs` | Get all per-container notification modes |
+| `POST` | `/api/digest/trigger` | Trigger an immediate digest |
+| `GET` | `/api/digest/banner` | Get pending updates for dashboard banner |
+| `POST` | `/api/digest/banner/dismiss` | Dismiss the digest banner |
+| `DELETE` | `/api/notify-states` | Clear all notification dedup state |
 
-**Example: Save notification channels**
+### Examples
+
+**Save notification channels:**
+
 ```bash
 curl -X PUT -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
@@ -200,37 +223,41 @@ curl -X PUT -H "Authorization: Bearer <token>" \
         "url": "https://gotify.example.com",
         "token": "AbC123..."
       },
-      "event_types": ["update_available", "update_success", "update_failed"]
+      "event_types": ["update_available", "update_succeeded", "update_failed"]
     }
   ]' \
   https://sentinel.example.com/api/settings/notifications
 ```
 
-**Response:**
-```json
-{
-  "status": "ok",
-  "message": "notification settings saved"
-}
+**Configure digest schedule:**
+
+```bash
+curl -X POST -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"digest_enabled": true, "digest_time": "09:00", "digest_interval": "24h", "default_notify_mode": "default"}' \
+  https://sentinel.example.com/api/settings/digest
 ```
 
 ## Registry
 
-| Method | Endpoint | Description | Permission |
-|--------|----------|-------------|------------|
-| GET | `/api/settings/registries` | List registry credentials (secrets masked) | settings.view |
-| PUT | `/api/settings/registries` | Save registry credentials | settings.modify |
-| POST | `/api/settings/registries/test` | Test a registry credential. Body: `{"id": "...", "registry": "docker.io", "username": "...", "secret": "..."}` | settings.modify |
-| DELETE | `/api/settings/registries/{id}` | Delete a registry credential | settings.modify |
-| GET | `/api/ratelimits` | Docker Hub rate limit status | containers.view |
-| GET | `/api/ghcr/alternatives` | GHCR alternatives for all Docker Hub images | containers.view |
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/settings/registries` | List registry credentials (secrets masked) |
+| `PUT` | `/api/settings/registries` | Save registry credentials |
+| `POST` | `/api/settings/registries/test` | Test a registry credential |
+| `DELETE` | `/api/settings/registries/{id}` | Delete a registry credential |
+| `GET` | `/api/ratelimits` | Docker Hub rate limit status |
+| `GET` | `/api/ghcr/alternatives` | GHCR alternatives for all Docker Hub images |
 
-**Example: Get rate limits**
+### Examples
+
+**Get rate limits:**
+
 ```bash
-curl -H "Authorization: Bearer <token>" https://sentinel.example.com/api/ratelimits
+curl -H "Authorization: Bearer <token>" \
+  https://sentinel.example.com/api/ratelimits
 ```
 
-**Response:**
 ```json
 {
   "health": "ok",
@@ -249,39 +276,24 @@ curl -H "Authorization: Bearer <token>" https://sentinel.example.com/api/ratelim
 }
 ```
 
-**Example: Save registry credentials**
+**Save registry credentials:**
+
 ```bash
 curl -X PUT -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
-  -d '[
-    {
-      "id": "dockerhub-1",
-      "registry": "docker.io",
-      "username": "myuser",
-      "secret": "mypassword"
-    }
-  ]' \
+  -d '[{"id": "dockerhub-1", "registry": "docker.io", "username": "myuser", "secret": "mypassword"}]' \
   https://sentinel.example.com/api/settings/registries
-```
-
-**Response:**
-```json
-{
-  "status": "ok",
-  "message": "registry credentials saved"
-}
 ```
 
 ## About
 
-| Method | Endpoint | Description | Permission |
-|--------|----------|-------------|------------|
-| GET | `/api/about` | Version, uptime, runtime stats, integrations | settings.view |
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/about` | Version, uptime, runtime stats, integrations |
 
-**Example response:**
 ```json
 {
-  "version": "1.2.1",
+  "version": "2.0.0",
   "go_version": "go1.24.13",
   "data_directory": "/data",
   "uptime": "5d 3h 12m",
@@ -292,41 +304,51 @@ curl -X PUT -H "Authorization: Bearer <token>" \
   "updates_applied": 47,
   "snapshots": 89,
   "channels": [
-    {"name": "Gotify", "type": "gotify"},
-    {"name": "Webhook", "type": "webhook"}
+    {"name": "Gotify", "type": "gotify"}
   ],
   "registries": ["docker.io", "ghcr.io"]
 }
 ```
 
-## Authentication
+## Authentication Endpoints
 
-| Method | Endpoint | Description | Permission |
-|--------|----------|-------------|------------|
-| POST | `/login` | Password login. Body (form or JSON): `{"username": "...", "password": "..."}` | public |
-| POST | `/setup` | Initial admin account creation (first-run only). Body: `{"username": "...", "password": "..."}` | public |
-| POST | `/logout` | End session | authenticated |
-| POST | `/api/auth/change-password` | Change password. Body: `{"old_password": "...", "new_password": "..."}` | authenticated |
-| GET | `/api/auth/sessions` | List active sessions | authenticated |
-| DELETE | `/api/auth/sessions/{token}` | Revoke session | authenticated |
-| DELETE | `/api/auth/sessions` | Revoke all sessions | authenticated |
-| POST | `/api/auth/tokens` | Create API token. Body: `{"name": "...", "expires_in": "720h"}` | authenticated |
-| DELETE | `/api/auth/tokens/{id}` | Delete API token | authenticated |
-| GET | `/api/auth/me` | Current user info | authenticated |
-| GET | `/api/auth/users` | List users | users.manage |
-| POST | `/api/auth/users` | Create user. Body: `{"username": "...", "password": "...", "role": "admin\|operator\|viewer"}` | users.manage |
-| DELETE | `/api/auth/users/{id}` | Delete user | users.manage |
-| POST | `/api/auth/settings` | Update auth settings. Body: `{"session_lifetime": "168h", "max_sessions_per_user": 5}` | users.manage |
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `POST` | `/login` | Password login |
+| `POST` | `/setup` | Initial admin account creation (first-run only) |
+| `POST` | `/logout` | End session |
+| `POST` | `/api/auth/change-password` | Change current user's password |
+| `GET` | `/api/auth/sessions` | List active sessions |
+| `DELETE` | `/api/auth/sessions/{token}` | Revoke a session |
+| `DELETE` | `/api/auth/sessions` | Revoke all sessions |
+| `POST` | `/api/auth/tokens` | Create API token |
+| `DELETE` | `/api/auth/tokens/{id}` | Delete API token |
+| `GET` | `/api/auth/me` | Current user info and permissions |
+| `GET` | `/api/auth/users` | List all users (admin only) |
+| `POST` | `/api/auth/users` | Create user (admin only) |
+| `DELETE` | `/api/auth/users/{id}` | Delete user (admin only) |
+| `POST` | `/api/auth/settings` | Update auth settings (admin only) |
 
-**Example: Create API token**
+### Examples
+
+**Login:**
+
 ```bash
-curl -X POST -H "Authorization: Bearer <existing-token>" \
+curl -X POST -c cookies.txt \
+  -H "Content-Type: application/json" \
+  -d '{"username": "admin", "password": "your-password"}' \
+  https://sentinel.example.com/login
+```
+
+**Create API token:**
+
+```bash
+curl -X POST -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
   -d '{"name": "CI/CD Token", "expires_in": "8760h"}' \
   https://sentinel.example.com/api/auth/tokens
 ```
 
-**Response:**
 ```json
 {
   "id": "token123",
@@ -337,26 +359,37 @@ curl -X POST -H "Authorization: Bearer <existing-token>" \
 }
 ```
 
-**Note:** The full token value is only shown once during creation. Store it securely.
+The full token value is only shown once during creation. Store it securely.
+
+**Create user:**
+
+```bash
+curl -X POST -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"username": "operator1", "password": "secure-password-here", "role": "operator"}' \
+  https://sentinel.example.com/api/auth/users
+```
 
 ## WebAuthn / Passkeys
 
-| Method | Endpoint | Description | Permission |
-|--------|----------|-------------|------------|
-| GET | `/api/auth/passkeys/available` | Check passkey availability | public |
-| POST | `/api/auth/passkeys/login/begin` | Begin passkey auth. Body: `{"username": "..."}` | public |
-| POST | `/api/auth/passkeys/login/finish` | Complete passkey auth. Body: WebAuthn credential response | public |
-| POST | `/api/auth/passkeys/register/begin` | Begin passkey registration | authenticated |
-| POST | `/api/auth/passkeys/register/finish` | Complete passkey registration. Body: WebAuthn credential response | authenticated |
-| GET | `/api/auth/passkeys` | List registered passkeys | authenticated |
-| DELETE | `/api/auth/passkeys/{id}` | Delete passkey | authenticated |
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/auth/passkeys/available` | Check if passkey login is available |
+| `POST` | `/api/auth/passkeys/login/begin` | Begin passkey authentication |
+| `POST` | `/api/auth/passkeys/login/finish` | Complete passkey authentication |
+| `POST` | `/api/auth/passkeys/register/begin` | Begin passkey registration |
+| `POST` | `/api/auth/passkeys/register/finish` | Complete passkey registration |
+| `GET` | `/api/auth/passkeys` | List registered passkeys |
+| `DELETE` | `/api/auth/passkeys/{id}` | Delete a passkey |
 
-**Example: Check passkey availability**
+### Example
+
+**Check passkey availability:**
+
 ```bash
 curl https://sentinel.example.com/api/auth/passkeys/available
 ```
 
-**Response:**
 ```json
 {
   "available": true,
@@ -366,17 +399,15 @@ curl https://sentinel.example.com/api/auth/passkeys/available
 
 ## Self-Update
 
-| Method | Endpoint | Description | Permission |
-|--------|----------|-------------|------------|
-| POST | `/api/self-update` | Trigger self-update (pulls latest image, recreates container) | settings.modify |
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `POST` | `/api/self-update` | Trigger self-update via ephemeral helper |
 
-**Example:**
 ```bash
 curl -X POST -H "Authorization: Bearer <token>" \
   https://sentinel.example.com/api/self-update
 ```
 
-**Response:**
 ```json
 {
   "status": "started",
@@ -384,36 +415,47 @@ curl -X POST -H "Authorization: Bearer <token>" \
 }
 ```
 
-**Note:** The container will be recreated and the connection will drop. Reconnect after 10-30 seconds.
+The container will be recreated and the connection will drop. Reconnect after 10-30 seconds.
 
-## Permission Model
+## Observability
 
-Docker-Sentinel uses role-based access control with these permission levels:
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/metrics` | Prometheus metrics (when `SENTINEL_METRICS=true`) |
 
-| Permission | Description |
-|------------|-------------|
-| `containers.view` | View container list, queue, SSE events |
-| `containers.update` | Trigger manual updates and scans |
-| `containers.approve` | Approve/reject/ignore queued updates |
-| `containers.rollback` | Rollback to snapshots |
-| `containers.manage` | Restart/stop/start containers, change policies |
-| `settings.view` | View settings, notifications, registries |
-| `settings.modify` | Modify all settings |
-| `history.view` | View update history |
-| `logs.view` | View activity logs |
-| `users.manage` | Create/delete users, manage auth settings |
+See [Advanced Features](Advanced-Features#prometheus-metrics) for the full list of metrics.
 
-**Roles:**
+## SSE Event Stream
 
-| Role | Permissions |
-|------|-------------|
-| `viewer` | containers.view, settings.view, history.view, logs.view |
-| `operator` | All viewer permissions + containers.update, containers.approve, containers.manage |
-| `admin` | All permissions |
+The `/api/events` endpoint streams real-time updates using Server-Sent Events.
+
+```bash
+curl -H "Authorization: Bearer <token>" \
+  -H "Accept: text/event-stream" \
+  https://sentinel.example.com/api/events
+```
+
+**Event format:**
+
+```
+event: container_update
+data: {"type":"container_update","container_name":"nginx","message":"Update complete: nginx","timestamp":"2026-02-14T10:30:45Z"}
+```
+
+**Event types:**
+
+| Event | Description |
+|-------|-------------|
+| `connected` | Initial handshake (empty payload) |
+| `container_update` | Container update started or completed |
+| `container_state` | Container started, stopped, or restarted |
+| `policy_change` | Container policy modified |
+| `queue_change` | Update added to or removed from queue |
+| `scan_complete` | Registry scan finished |
 
 ## Error Responses
 
-All error responses follow this format:
+All errors follow this format:
 
 ```json
 {
@@ -421,69 +463,26 @@ All error responses follow this format:
 }
 ```
 
-**Common HTTP status codes:**
-
 | Code | Meaning |
 |------|---------|
-| `400` | Bad Request - invalid input or missing required field |
-| `401` | Unauthorized - authentication required or token invalid |
-| `403` | Forbidden - insufficient permissions or protected resource (e.g., self-protection) |
-| `404` | Not Found - container, credential, or resource not found |
-| `429` | Too Many Requests - rate limit exceeded (login attempts) |
-| `500` | Internal Server Error - server-side failure |
-| `502` | Bad Gateway - registry check failed |
-| `503` | Service Unavailable - dependency not available |
+| `400` | Bad Request -- invalid input or missing required field |
+| `401` | Unauthorized -- authentication required or token invalid |
+| `403` | Forbidden -- insufficient permissions |
+| `404` | Not Found -- container or resource not found |
+| `429` | Too Many Requests -- rate limit exceeded (login attempts) |
+| `500` | Internal Server Error |
 
-## Rate Limiting
+## Permission Model
 
-Login attempts are rate-limited to prevent brute-force attacks:
+| Role | Permissions |
+|------|-------------|
+| **Viewer** | `containers.view`, `settings.view`, `history.view`, `logs.view` |
+| **Operator** | All viewer permissions + `containers.update`, `containers.approve`, `containers.rollback`, `containers.manage` |
+| **Admin** | All permissions including `settings.modify` and `users.manage` |
 
-- 5 failed attempts trigger a temporary account lock (5 minutes)
-- After 10 failed attempts, lock duration increases exponentially
-- Successful login resets the failure counter
+## See Also
 
-## CSRF Protection
-
-All POST/PUT/DELETE requests require a CSRF token when using session authentication:
-
-1. Extract the CSRF token from the `X-CSRF-Token` cookie
-2. Include it in the `X-CSRF-Token` request header
-
-Bearer token authentication bypasses CSRF checks.
-
-## CORS
-
-Docker-Sentinel does not set CORS headers. Deploy behind a reverse proxy (Nginx, Traefik, Caddy) if cross-origin access is needed.
-
-## TLS
-
-Docker-Sentinel supports built-in TLS when started with `--tls-cert` and `--tls-key` flags. For production deployments, use a reverse proxy with automatic certificate management (Caddy, Traefik with Let's Encrypt).
-
-## Examples
-
-**Monitor updates via SSE:**
-```bash
-curl -H "Authorization: Bearer <token>" \
-  -H "Accept: text/event-stream" \
-  https://sentinel.example.com/api/events
-```
-
-**Approve all pending updates:**
-```bash
-for name in $(curl -s -H "Authorization: Bearer <token>" \
-  https://sentinel.example.com/api/queue | jq -r '.[].container_name'); do
-  curl -X POST -H "Authorization: Bearer <token>" \
-    https://sentinel.example.com/api/approve/$name
-done
-```
-
-**Set all containers to auto-update:**
-```bash
-CONTAINERS=$(curl -s -H "Authorization: Bearer <token>" \
-  https://sentinel.example.com/api/containers | jq -r '.[].name')
-
-curl -X POST -H "Authorization: Bearer <token>" \
-  -H "Content-Type: application/json" \
-  -d "{\"containers\": $(echo $CONTAINERS | jq -R 'split("\n")'), \"policy\": \"auto\", \"confirm\": true}" \
-  https://sentinel.example.com/api/bulk/policy
-```
+- [Authentication](Authentication) -- users, tokens, and TLS setup
+- [Notifications](Notifications) -- notification channel configuration
+- [Advanced Features](Advanced-Features) -- metrics endpoint details
+- [Troubleshooting](Troubleshooting) -- API debugging
