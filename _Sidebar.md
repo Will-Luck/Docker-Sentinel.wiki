@@ -7,6 +7,7 @@
 
 **Using Sentinel**
 - [Dashboard](Dashboard)
+- [Swarm Mode](Swarm-Mode)
 - [Update Policies](Update-Policies)
 - [Pending Updates](Pending-Updates)
 - [History & Logs](History-and-Logs)

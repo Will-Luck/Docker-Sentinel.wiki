@@ -108,6 +108,8 @@ make docker       # Build Docker image
 
 When you first open Sentinel in your browser (`http://localhost:8080`), you will be redirected to the setup page where you create the initial admin account.
 
+![Setup Wizard](https://raw.githubusercontent.com/Will-Luck/Docker-Sentinel/main/docs/screenshots/setup.png)
+
 1. **Open the dashboard** -- navigate to `http://<your-host>:8080`
 2. **Create an admin account** -- enter a username (3-32 alphanumeric characters) and password (minimum 12 characters)
 3. **Log in** -- you will be redirected to the login page
@@ -198,9 +200,18 @@ willluck/docker-sentinel:v2.0.0
 
 See [GitHub Releases](https://github.com/Will-Luck/Docker-Sentinel/releases) for available versions.
 
+## Swarm Mode
+
+Docker-Sentinel automatically detects Docker Swarm when deployed on a manager node. No extra configuration or environment variables are needed -- if the Docker socket belongs to a Swarm manager, Sentinel will discover and manage Swarm services alongside standalone containers.
+
+Swarm services appear in a dedicated section on the dashboard with full support for update policies, rolling updates, scaling, rollback, and notifications.
+
+For detailed information, see [Swarm Mode](Swarm-Mode).
+
 ## Next Steps
 
 - [Dashboard](Dashboard) -- learn the dashboard layout and features
+- [Swarm Mode](Swarm-Mode) -- manage Swarm services alongside standalone containers
 - [Update Policies](Update-Policies) -- understand auto, manual, and pinned policies
 - [Configuration](Configuration) -- explore all environment variables
 - [Notifications](Notifications) -- set up alerts for your preferred provider

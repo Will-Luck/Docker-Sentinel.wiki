@@ -96,6 +96,39 @@ The expanded/collapsed state of container rows and stack groups is saved to your
 - Each container's state is tracked independently
 - Clear browser data to reset all accordion states
 
+## Swarm Services
+
+When Sentinel is running on a Docker Swarm manager node, a dedicated **Swarm Services** section appears below the standalone containers. Swarm mode is detected automatically -- no configuration is needed.
+
+### Service Rows
+
+Each service is displayed as a row with the following columns:
+
+| Column | Description |
+|--------|-------------|
+| **Name** | Service name (clickable, links to the [service detail page](Swarm-Mode#service-detail-page)) |
+| **Image** | Image reference with tag |
+| **Registry** | Colour-coded source badge (same badges as standalone containers) |
+| **Policy** | Update policy dropdown (auto, manual, pinned) |
+| **Replicas** | Running/desired count (e.g. `3/3`) |
+| **Actions** | Update, rollback, and scale buttons |
+
+Services with available updates show a version arrow indicating the current and available versions.
+
+### Expandable Task Details
+
+Clicking a service row expands it to show the individual tasks running across the Swarm. Each task displays the node it is assigned to, its current state, and the image version it is running. This is useful for verifying that a rolling update has propagated to all replicas.
+
+### Service Actions
+
+From the dashboard, you can:
+
+- **Update** -- trigger a rolling update to the latest available image
+- **Rollback** -- revert to the previous service spec using Docker's native rollback
+- **Scale** -- adjust the replica count, including scaling to zero
+
+For full details on Swarm features, see [Swarm Mode](Swarm-Mode).
+
 ## Navigation
 
 The dashboard header provides links to other pages:

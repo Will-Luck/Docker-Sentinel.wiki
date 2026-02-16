@@ -27,6 +27,7 @@
 |------|-------------|
 | [Installation](Getting-Started) | Prerequisites, Docker run, first-time setup |
 | [Dashboard](Dashboard) | Overview of the web dashboard, filters, bulk actions |
+| [Swarm Mode](Swarm-Mode) | Swarm service management, scaling, rollback |
 | [Update Policies](Update-Policies) | Auto, manual, pinned -- how to set and what they do |
 | [Pending Updates](Pending-Updates) | Approve, reject, or ignore queued updates |
 | [History & Logs](History-and-Logs) | Update history and activity log |
