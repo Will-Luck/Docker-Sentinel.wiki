@@ -1,6 +1,67 @@
 # Troubleshooting
 
-Common issues and solutions for Docker-Sentinel.
+---
+
+## Quick Reference
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| Setup wizard expired | 5-minute window elapsed | Restart the container to open a new window |
+| "permission denied" on Docker socket | Socket not mounted or wrong permissions | Mount with `-v /var/run/docker.sock:/var/run/docker.sock:ro` |
+| No containers shown | Docker socket not accessible | Verify the mount and that the process inside the container can read the socket |
+| Updates not detected | Grace period not elapsed or poll interval too long | Check `SENTINEL_POLL_INTERVAL` and `SENTINEL_GRACE_PERIOD` |
+| Rate limit warnings | Docker Hub API rate limiting | Add registry credentials in **Settings > Registries**, or use GHCR mirrors |
+| Agent won't connect | Wrong server address or token expired | Verify `SENTINEL_SERVER_ADDR` includes the port (e.g. `192.168.1.60:9443`); generate a new token |
+| Agent shows "disconnected" | Network issue or server restarted | Agent auto-reconnects with exponential backoff; check firewall allows port 9443 |
+| Agent in autonomous mode | Offline longer than `SENTINEL_GRACE_PERIOD_OFFLINE` | Agent is operating independently and will sync when the connection is restored |
+| WebAuthn not working | RPID not configured | Set `SENTINEL_WEBAUTHN_RPID` to your domain and `SENTINEL_WEBAUTHN_ORIGINS` to your URL |
+| CSRF errors | Missing `X-CSRF-Token` header | Read the `sentinel_csrf` cookie and send its value as the `X-CSRF-Token` header; Bearer token requests are exempt |
+| Container stuck in "updating" | Update process crashed | Restart Sentinel; maintenance labels are cleared on the next scan |
+
+---
+
+## Debug Steps
+
+1. **Check logs**
+
+   ```bash
+   docker logs sentinel
+   ```
+
+2. **Enable JSON logging** — enabled by default (`SENTINEL_LOG_JSON=true`). Set to `false` for human-readable output.
+
+3. **About page** — **Settings > About** shows version, uptime, runtime stats, and integration status.
+
+4. **API health check**
+
+   ```bash
+   curl http://localhost:8080/api/about
+   ```
+
+5. **Agent logs**
+
+   ```bash
+   docker logs sentinel-agent
+   ```
+
+   Look for enrollment, connection, and heartbeat messages.
+
+6. **Prometheus metrics** — enable with `SENTINEL_METRICS=true`, then scrape `/metrics`.
+
+---
+
+## Common Log Messages
+
+| Message | Meaning |
+| --- | --- |
+| `wizard server listening` | First-run setup mode — navigate to `/setup` |
+| `scheduler started` | Normal operation; scanning will begin per the configured schedule |
+| `enrollment complete` | Agent successfully enrolled with the server |
+| `channel established` | Agent gRPC stream connected |
+| `entering autonomous mode` | Agent lost connection and is operating independently |
+| `state report accepted` | Agent state successfully synced to the server |
+
+---
 
 ## Rate Limiting
 
@@ -9,7 +70,7 @@ Common issues and solutions for Docker-Sentinel.
 Docker Hub enforces pull rate limits:
 
 | Account Type | Limit |
-|-------------|-------|
+| --- | --- |
 | Anonymous | 100 pulls per 6 hours per IP |
 | Authenticated (free) | 200 pulls per 6 hours |
 | Pro/Team | 5,000+ pulls per day |

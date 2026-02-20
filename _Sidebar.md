@@ -3,23 +3,22 @@
 ---
 
 **Getting Started**
-- [Installation](Getting-Started)
+- [Installation](Installation)
+- [Configuration Reference](Configuration-Reference)
+- [Docker Labels](Docker-Labels)
 
 **Using Sentinel**
-- [Dashboard](Dashboard)
-- [Swarm Mode](Swarm-Mode)
-- [Update Policies](Update-Policies)
-- [Pending Updates](Pending-Updates)
-- [History & Logs](History-and-Logs)
-- [Container Detail](Container-Detail)
-
-**Configuration**
-- [Environment Variables](Configuration)
+- [Web UI Guide](Web-UI-Guide)
 - [Notifications](Notifications)
-- [Authentication](Authentication)
-- [Container Labels](Container-Labels)
+- [Lifecycle Hooks](Lifecycle-Hooks)
 
-**Advanced**
-- [Lifecycle Hooks, Metrics &amp; More](Advanced-Features)
-- [REST API Reference](REST-API)
+**Multi-Host**
+- [Cluster Mode](Cluster-Mode)
+
+**Security**
+- [Authentication & Security](Authentication-and-Security)
+
+**Reference**
+- [REST API Reference](REST-API-Reference)
+- [Upgrade Guide](Upgrade-Guide)
 - [Troubleshooting](Troubleshooting)
