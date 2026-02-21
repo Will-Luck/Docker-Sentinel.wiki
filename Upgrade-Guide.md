@@ -13,48 +13,75 @@ docker run -d --name sentinel ... -v sentinel-data:/data ...
 
 On startup, Sentinel automatically migrates the BoltDB schema to the current version.
 
+Alternatively, use the **Self-Update** button on **Settings > About** — Sentinel pulls the new image and recreates itself via an ephemeral helper container.
+
 ---
 
 ## Data Persistence
 
 All state lives in the `/data` volume.
 
-| Path | Contents |
-| --- | --- |
-| `/data/sentinel.db` | BoltDB — containers, policies, hooks, settings |
-| `/data/cluster/` | mTLS certificates (server CA, agent certs) |
-| `/data/settings.json` | Persisted settings (if applicable) |
+| Path                  | Contents                                        |
+| --------------------- | ----------------------------------------------- |
+| `/data/sentinel.db`   | BoltDB — containers, policies, hooks, settings  |
+| `/data/cluster/`      | mTLS certificates (server CA, agent certs)      |
 
-Rules:
+Always use a named volume (`-v sentinel-data:/data`). Back up before a major upgrade:
 
-- Always use a **named volume** (`-v sentinel-data:/data`), never a bind-mount to a temporary path.
-- Back up the volume before a major version upgrade:
-
-  ```bash
-  docker cp sentinel:/data /backup/sentinel-data
-  ```
+```bash
+docker cp sentinel:/data/sentinel.db ./sentinel-backup.db
+```
 
 ---
 
-## Sentinel Self-Update
+## Version History
 
-The **About** page (**Settings > About**) has a **Self-Update** button. When clicked, Sentinel launches an ephemeral helper container that pulls the new image and recreates the Sentinel container in place.
+### 2.3.1
 
-To opt a Sentinel container out of self-update (e.g. if managed externally), add the label:
+- Light theme and auto (system preference) mode
+- Scan gate: initial scan deferred until dashboard loads after fresh setup
+- Login page CSS moved to shared stylesheet with theme support
+- Constellation background pattern on login page
 
-```yaml
-labels:
-  sentinel.self: "true"
-```
+### 2.3.0
+
+- Daily digest notifications with configurable schedule
+- Per-container notification mode overrides
+- Dashboard banner for pending updates
+- Notification deduplication
+
+### 2.2.0
+
+- Cluster mode with mTLS
+- Agent enrolment via PKCS#10 CSR
+- Autonomous agent mode
+- Setup wizard with role selection
+
+### 2.1.0
+
+- Lifecycle hooks (pre/post-update)
+- Hook management UI
+- Exit code 75 skip semantics
+- Label persistence for hooks
+
+### 2.0.0
+
+- Full rewrite with web dashboard
+- Authentication (password, WebAuthn, API tokens)
+- RBAC with 3 built-in roles
+- Docker Swarm support
+- Notification channels (7 providers)
+- GHCR alternative detection
+- Dependency-aware update ordering
+- Prometheus metrics
 
 ---
 
 ## Breaking Changes
 
-| Change | Detail |
-| --- | --- |
-| `SENTINEL_CRON` renamed | Use `SENTINEL_SCHEDULE`. The old name may still function as an alias, but migrate to the new name. |
-| Hook API route change | Routes changed from `/api/hooks/{id}` to `/api/hooks/{container}` and `/api/hooks/{container}/{phase}`. Update any automation targeting the old paths. |
+| Version | Change                  | Migration                                              |
+| ------- | ----------------------- | ------------------------------------------------------ |
+| 2.0.0   | Complete rewrite        | Fresh install recommended. v1 config not compatible.   |
 
 ---
 
@@ -75,3 +102,11 @@ docker compose up -d
 ```
 
 Compose handles the stop/remove/recreate cycle. The named volume is preserved automatically.
+
+---
+
+## Swarm Service Update
+
+```bash
+docker service update --image ghcr.io/will-luck/docker-sentinel:latest sentinel
+```

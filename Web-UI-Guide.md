@@ -1,255 +1,200 @@
 # Web UI Guide
 
-Docker-Sentinel's web interface covers container management, update approval, settings, and cluster administration. This page walks through each section.
-
----
-
-## First-Run Setup
-
-On first launch, a guided wizard runs for up to 5 minutes. It collects role, credentials, and basic settings before allowing access.
-
-### Step 1 — Role Selection
-
-Choose whether this instance is a **Server** or an **Agent**. Server hosts the UI and controls containers directly. Agent connects to a remote Server in cluster mode.
-
-![Setup role selection](images/01-setup-role.png)
-
-### Step 2 — Account Creation
-
-Create the initial admin account. Username and password are required (password: minimum 8 characters, must contain a letter and a digit).
-
-![Account creation](images/02-setup-account.png)
-
-### Step 3 — Server Settings
-
-Configure the poll interval, default update policy, and (if cluster mode is enabled) the cluster join details or host name.
-
-![Server settings](images/03-setup-server-settings.png)
-
-### Step 4 — Complete
-
-Setup is finalised and the wizard closes. The instance redirects to the login page.
+Walkthrough of every page in the Docker-Sentinel web interface.
 
 ---
 
 ## Login
 
-Standard password authentication. Optionally, a registered passkey (WebAuthn) can be used instead of a password.
+![Login](images/01-login.png)
 
-![Login](images/login.png)
+Supports password and passkey (WebAuthn) authentication.
 
-| Field | Notes |
-|-------|-------|
-| Username | Case-sensitive |
-| Password | bcrypt-verified |
-| Passkey | Appears when at least one passkey is registered for the account; uses the platform authenticator |
+| Detail | Value |
+| --- | --- |
+| Rate limit | 5 attempts per IP per 5 minutes |
+| Account lockout | 10 failures locks the account for 30 minutes |
+| Passkey button | Appears when at least one passkey is registered for the account |
 
 ---
 
 ## Dashboard
 
-The main view. All containers (or Swarm services) are listed here with live status via Server-Sent Events (SSE).
+![Dashboard](images/02-dashboard.png)
 
-![Dashboard](images/dashboard.png)
+The main view. Container state updates in real time via Server-Sent Events (SSE) — no polling or page reload required. A live scan countdown timer shows time until the next scheduled scan.
 
 ### Stat Cards
 
-Four summary cards at the top show totals across all containers: running, stopped, updates available, and update-pending.
+Four clickable cards at the top; clicking a card applies the corresponding filter to the list.
 
-### Filter Pills
+| Card | Filters to |
+| --- | --- |
+| Total | All containers |
+| Running | Running containers only |
+| Updates Pending | Containers with an available update |
+| Rate Limits | Containers affected by Docker Hub rate limits |
 
-Clickable pills filter the list by state (running, exited, updating) or by update availability. Active filters combine.
+### Filter Pills and Sorting
+
+Pills filter by state (Running, Stopped, Updatable). Multiple pills combine. Sort options: alphabetical or by status.
 
 ### Stack Grouping
 
-Containers are grouped by Docker Compose stack (derived from the `com.docker.compose.project` label) when stack order is enabled in Settings. Ungrouped containers appear at the bottom.
+Containers are grouped by Docker Compose project (from the `com.docker.compose.project` label). Stack order is configurable via drag-and-drop; ungrouped containers appear at the bottom.
 
 ### Container Row
 
-Each row shows:
-
 | Column | Description |
-|--------|-------------|
+| --- | --- |
 | Name | Container name; links to Container Detail |
-| Image | Current image tag |
+| Image | Current image and tag |
+| Policy | Active update policy |
 | Status | Running / Exited / Updating |
-| Policy | Current update policy |
-| Update | Available version if newer image found |
-| Actions | Start / Stop / Restart / Rollback buttons |
+| Registry | Source registry badge (Docker Hub, GHCR, private) |
+| Update | Available version when a newer image is found |
+| Actions | Start, Stop, Restart, Rollback controls |
 
-### Bulk Policy Changes
+### Bulk Actions
 
-Select multiple containers with the checkboxes and use the bulk action bar to set a shared update policy in one operation.
+Select multiple containers using the row checkboxes, then use the bulk action bar to change policy across all selected containers in one operation.
 
-### Real-Time Updates
+![Dashboard Light](images/02-dashboard-light.png)
 
-The SSE stream at `/api/events` pushes row HTML partials whenever container state or update status changes. No page reload required.
+All pages support Light, Dark, and Auto (follows system preference) themes.
 
 ---
 
-## Pending Updates
+## Update Queue
 
-Containers with policy set to **manual** appear here when an update is detected. Updates waiting for approval are listed with current and available versions.
+![Queue](images/03-queue.png)
 
-![Queue](images/queue.png)
+Lists pending updates for containers with `manual` policy. Shows current and available versions for each entry.
 
 | Action | Effect |
-|--------|--------|
-| Approve | Triggers immediate update pull and restart |
-| Reject | Dismisses the pending update for this version |
-| Ignore | Suppresses alerts for this version permanently |
-
-The key used in API calls is `name` for standalone containers or `hostID::name` in cluster mode.
+| --- | --- |
+| Approve | Pulls new image and recreates the container immediately |
+| Reject | Dismisses this pending update |
+| Ignore | Suppresses alerts for this specific version permanently |
 
 ---
 
 ## Container Detail
 
-Reached by clicking a container name on the Dashboard. Shows all per-container information and controls.
+![Container Detail](images/04-container-detail.png)
 
-![Container Detail](images/container-detail.png)
-
-### Sections
+Reached by clicking a container name on the Dashboard.
 
 | Section | Content |
-|---------|---------|
-| Image Info | Current image, digest, registry source badge |
-| Update History | Timestamped log of every update applied to this container |
-| Snapshots | Point-in-time image snapshots used for rollback |
-| Policy Override | Set a per-container policy distinct from the global default |
+| --- | --- |
+| Image Info | Current image, tag, digest, registry source badge |
+| Available Versions | Version list from the registry |
+| GHCR Alternative | One-click migration when a GHCR mirror is detected |
+| Snapshots | Pre-update snapshots available for rollback |
+| Policy Override | Per-container policy distinct from the global default |
 | Notification Mode | Override notification behaviour for this container only |
-| GHCR Alternative | If a GHCR mirror is available, configure it here; registry source badge reflects which registry is active |
-
-The **registry source badge** indicates whether the container is tracked via Docker Hub, GHCR, or a private registry.
-
----
-
-## Service Detail (Swarm)
-
-Available when Docker Swarm mode is active. Reached from the Dashboard by clicking a service name.
-
-![Service Detail](images/service-detail.png)
-
-| Section | Content |
-|---------|---------|
-| Tasks | All running tasks across nodes, with node name and status |
-| Replica Count | Current vs desired replicas |
-| Image Versions | Image tag running on each task |
-| Scale Controls | Buttons to increase or decrease replica count |
-| Update / Rollback | Trigger image update or roll back to previous spec |
+| Lifecycle Hooks | View and manage pre/post update hook commands |
+| Version History | Timestamped log of every update applied to this container |
 
 ---
 
-## History
+## Update History
 
-Full chronological log of every update Docker-Sentinel has applied, across all containers.
+![History](images/05-history.png)
 
-![History](images/history.png)
-
-Each entry shows container name, old image, new image, timestamp, and outcome (success / failure).
+Full chronological log of every update Sentinel has applied. Each entry shows container name, old version, new version, timestamp, and outcome (success / failure). Filterable and searchable.
 
 ---
 
-## Logs
+## Activity Logs
 
-Searchable activity log covering all user and system actions. Includes the user who triggered each action.
+![Logs](images/06-logs.png)
 
-![Logs](images/logs.png)
-
-Use the search field to filter by container name, action type, or username. Useful for auditing who approved or triggered an update.
+All system and user actions with timestamps. When authentication is enabled, records which user triggered each action. Searchable by container name, action type, or username.
 
 ---
 
 ## Settings
 
-Settings is divided into six tabs.
+![Settings](images/07-settings.png)
 
-### Scanning & Behaviour
+Divided into tabs:
 
-![Settings Scanning](images/settings-scanning.png)
+### Scanning
 
 | Setting | Description |
-|---------|-------------|
+| --- | --- |
 | Poll interval | How often Sentinel checks registries for new images |
 | Grace period | Delay between detecting an update and acting on it |
-| Default policy | Fallback policy for containers without a label override |
-| Container filters | Include/exclude containers by name patterns |
-| Latest auto-update | Whether `:latest`-tagged containers are updated automatically |
+| Default policy | Fallback for containers without a label override |
+| Container filters | Include/exclude containers by name pattern |
+| Cron schedule | Alternative to poll interval; accepts a cron expression |
+| `:latest` auto-update | Whether digest changes on `:latest` tags trigger updates |
 | Image cleanup | Remove old images after a successful update |
-| Cron schedule | Alternative to poll interval; run scans on a cron expression |
-| Hooks | Enable pre/post update hook scripts |
-| Dependency-aware | Respect container dependency order during updates |
+| Dependency-aware ordering | Topologically sort updates by `sentinel.depends-on` declarations |
 
-### Notifications
+### Notification Channels
 
-![Notifications](images/settings-notifications.png)
+Add, edit, test, and delete notification providers. Supported: Gotify, Slack, Discord, Ntfy, Telegram, Pushover, Webhook. Each channel has per-event filtering. See [Notifications](Notifications.md).
 
-Add, edit, test, and delete notification channels. Supported providers: Gotify, Slack, Discord, Ntfy, Telegram, Pushover, and generic webhook. Each channel has per-event filtering and a configurable notification mode. See [Notifications](Notifications.md) for full detail.
+### Notification Behaviour
+
+Default notification mode, per-container overrides, and digest scheduling configuration.
 
 ### Registries
 
-![Registries](images/settings-registries.png)
+Credential management for private registries. Docker Hub rate limit status is displayed here. Credentials are applied automatically when pulling image metadata.
 
-Manage credentials for private registries. The panel displays current rate limit status for Docker Hub. Add credentials per registry host; they are used automatically when pulling image metadata.
+### Hooks
 
-### Appearance
-
-![Appearance](images/settings-appearance.png)
-
-Switch between **Light**, **Dark**, and **Auto** (follows OS preference) themes. Setting is stored per-browser.
+Lifecycle hook management. Only visible when `SENTINEL_HOOKS=true`. Toggle hook persistence to labels.
 
 ### Security
 
-![Security](images/settings-security.png)
+TLS configuration and session settings.
 
-| Sub-section | Description |
-|-------------|-------------|
-| User management | Create, list, and delete user accounts; assign roles |
-| Session management | View active sessions; revoke individual or all sessions |
-| API tokens | Generate long-lived Bearer tokens for automation |
-| Passkeys | Register and remove WebAuthn passkeys per account |
-| RBAC | Role assignments; built-in roles are Admin, Operator, Viewer |
+### Auth
+
+User management, session expiry, WebAuthn (passkey) settings.
+
+### Appearance
+
+Theme selector: Light, Dark, or Auto (follows OS preference). Stored per-browser.
 
 ### About
 
-![About](images/settings-about.png)
-
-Displays running version, build date, uptime, Go runtime version, and memory stats.
+Running version, build date, uptime, Go runtime version, and memory statistics. Self-update trigger.
 
 ---
 
-## Cluster
+## Cluster Management
 
-Shown when `SENTINEL_CLUSTER=true`. Manages connected Agent hosts.
+![Cluster](images/10-cluster.png)
 
-![Cluster](images/cluster-two-hosts.png)
+Only visible when `SENTINEL_CLUSTER=true`. Manages enrolled Agent hosts.
 
 | Column | Description |
-|--------|-------------|
+| --- | --- |
 | Host | Hostname registered at enrolment |
-| Status | Online / Offline / Drained |
+| Status | Online / Offline / Draining |
 | Last Seen | Timestamp of last Agent heartbeat |
-| Actions | Drain / Revoke / Remove |
+| Actions | Drain, Revoke, Remove |
 
-**Drain** stops the host from receiving update triggers while keeping it enrolled. **Revoke** invalidates the enrolment token so the Agent must re-enrol. **Remove** deletes the host record entirely.
+- **Drain** — pauses update triggers for the host while keeping it enrolled
+- **Revoke** — invalidates the host certificate; Agent must re-enrol
+- **Remove** — deletes the host record entirely
 
-### Enrolment Token
-
-![Enrollment token](images/cluster-enroll-token.png)
-
-Click **Generate Token** to produce a one-time token. Paste it into the Agent's setup wizard or `SENTINEL_ENROLL_TOKEN` environment variable.
+Click **Generate Token** to produce a one-time enrolment token for a new Agent.
 
 ---
 
-## Agent Dashboard
+## Account
 
-When running in Agent mode, the UI shows a simplified view: connection status, Server address, and local Agent settings. No container management controls are present; those live on the Server.
+![Account](images/11-account.png)
 
-![Agent Dashboard](images/12-agent-dashboard.png)
-
-| Field | Description |
-|-------|-------------|
-| Connection status | Connected / Disconnected / Reconnecting |
-| Server address | The Server URL this Agent is enrolled with |
-| Host name | The name this Agent registered under |
-| Settings | Agent-specific settings (poll passthrough, local overrides) |
+| Section | Actions |
+| --- | --- |
+| Password | Change account password |
+| Passkeys | Register new passkeys, delete existing ones |
+| Sessions | View all active sessions; revoke individual sessions or all at once |
+| API Tokens | Create and delete long-lived Bearer tokens for automation |

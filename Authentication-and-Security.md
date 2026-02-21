@@ -1,10 +1,12 @@
 # Authentication and Security
 
+![Login](images/01-login.png)
+
 ---
 
 ## First-Run Setup
 
-On first start, Sentinel opens a 5-minute setup window. During this window the `/setup` page is accessible without authentication. Once the wizard is completed (or the window expires) the endpoint is permanently disabled.
+On first start, Sentinel opens a 5-minute setup window during which `/setup` is accessible without authentication. Once the wizard completes (or the window expires) the endpoint is permanently disabled.
 
 ---
 
@@ -16,14 +18,23 @@ On first start, Sentinel opens a 5-minute setup window. During this window the `
 | Minimum length | 8 characters |
 | Complexity | Must contain at least one letter and one digit |
 | Username | Case-sensitive |
+| Rate limit | 5 failed attempts per IP in 5 minutes |
+| Account lockout | After 10 failures — locked for 30 minutes |
 
-Passwords are never stored in plaintext. bcrypt cost is fixed at the library default.
+Passwords are never stored in plaintext.
+
+Login routes:
+
+| Method  | Path     | Purpose            |
+|---------|----------|--------------------|
+| `GET`   | `/login` | Render login page  |
+| `POST`  | `/login` | Submit credentials |
 
 ---
 
 ## WebAuthn / Passkeys
 
-Passkey support is opt-in and requires three environment variables:
+FIDO2 passwordless authentication via hardware keys, biometrics, or platform authenticators. Opt-in — requires environment variables before use.
 
 | Variable | Purpose | Example |
 |----------|---------|---------|
@@ -31,9 +42,11 @@ Passkey support is opt-in and requires three environment variables:
 | `SENTINEL_WEBAUTHN_ORIGINS` | Comma-separated allowed origins | `https://sentinel.example.com` |
 | `SENTINEL_WEBAUTHN_DISPLAY_NAME` | Human-readable site name shown in authenticator prompts | `Docker Sentinel` |
 
-When at least one passkey is registered, a **Use passkey** option appears on the login page. Multiple passkeys can be registered per account. Registration and deletion are managed from Settings > Security.
+When at least one passkey is registered, a **Use passkey** option appears on the login page. Multiple passkeys can be registered per account. Manage them under Settings > Security.
 
 The availability endpoint (`GET /api/auth/passkeys/available`) is public and returns `{"available": true}` when passkeys are configured server-side.
+
+![Auth Settings](images/settings-auth.png)
 
 ---
 
@@ -41,7 +54,7 @@ The availability endpoint (`GET /api/auth/passkeys/available`) is public and ret
 
 | Property | Detail |
 |----------|--------|
-| Token format | 64-character lowercase hex string |
+| Token format | 64-character lowercase hex (32 random bytes) |
 | Generation | `crypto/rand` |
 | Storage | BoltDB |
 | Default expiry | 720 hours (30 days) |
@@ -50,7 +63,7 @@ The availability endpoint (`GET /api/auth/passkeys/available`) is public and ret
 | Cookie flags | HttpOnly, SameSite=Lax |
 | Secure flag | Set when `SENTINEL_COOKIE_SECURE=true` |
 
-Sessions are listed and revocable individually or in bulk via the Security tab or the API.
+Sessions are listed and revocable individually or in bulk from the Account page or via the API.
 
 ---
 
@@ -60,12 +73,13 @@ Long-lived tokens for automation and scripting.
 
 | Property | Detail |
 |----------|--------|
+| Format | `stk_` prefix + base64url-encoded random bytes |
 | Storage | SHA-256 hash only; plaintext shown once at creation |
-| Transport | `Authorization: Bearer <token>` header |
-| CSRF | Exempt — no CSRF token required |
-| Scope | Inherits the creating user's role/permissions |
+| Transport | `Authorization: Bearer stk_...` header |
+| CSRF | Exempt |
+| Scope | Supports expiry and permission scoping |
 
-Tokens do not expire by default. Delete unused tokens from Settings > Security.
+Tokens with no expiry remain valid until deleted. Remove unused tokens from Settings > Security.
 
 ---
 
@@ -76,23 +90,24 @@ Sentinel uses the double-submit cookie pattern.
 | Component | Detail |
 |-----------|--------|
 | Cookie name | `sentinel_csrf` |
-| Cookie flags | Not HttpOnly (JavaScript must be able to read it) |
+| Cookie flags | Not HttpOnly — JavaScript must read it |
 | Header | `X-CSRF-Token` |
 | Form field | `csrf_token` (alternative to header) |
+| Applies to | POST, PUT, DELETE, PATCH requests with session cookies |
 | Exempt | Bearer token requests |
 
-On each request that mutates state, the server compares the `sentinel_csrf` cookie value against the value supplied in the header or form field. A mismatch returns 403.
+On each mutating request the server compares the `sentinel_csrf` cookie value against the header or form field. A mismatch returns 403.
 
 ---
 
 ## RBAC
 
-Three built-in roles. Roles are assigned per user at creation or via Settings > Security.
+Three built-in roles with ten permissions. Roles are assigned per user at creation or via Settings > Users.
 
 | Role | Permissions |
 |------|-------------|
-| Admin | All |
-| Operator | All except `users.manage` and `settings.modify` |
+| Admin | `containers.view`, `containers.update`, `containers.approve`, `containers.rollback`, `containers.manage`, `settings.view`, `settings.modify`, `users.manage`, `logs.view`, `history.view` |
+| Operator | `containers.view`, `containers.update`, `containers.approve`, `containers.rollback`, `containers.manage`, `settings.view`, `logs.view`, `history.view` |
 | Viewer | `containers.view`, `settings.view`, `logs.view`, `history.view` |
 
 ### Permission Reference
@@ -112,26 +127,42 @@ Three built-in roles. Roles are assigned per user at creation or via Settings > 
 
 ---
 
-## Rate Limiting
-
-Login attempts are throttled per username. Repeated failures result in:
-
-- `ErrRateLimited` — temporary block, retry after a backoff period
-- `ErrAccountLocked` — account locked until an admin intervenes
-
-Rate limiting applies to the password login endpoint only. Passkey and Bearer token paths are not rate-limited at the same layer.
-
----
-
 ## TLS
 
 | Mode | Configuration |
 |------|---------------|
-| External TLS (proxy) | No extra config needed; run Sentinel on HTTP behind a reverse proxy |
-| Built-in TLS with own cert | Set `SENTINEL_TLS_CERT=/path/cert.pem` and `SENTINEL_TLS_KEY=/path/key.pem` |
-| Built-in TLS with self-signed | Set `SENTINEL_TLS_AUTO=true`; Sentinel generates and stores a self-signed certificate on first start |
+| Reverse proxy (recommended) | Run Sentinel on HTTP behind a proxy; no extra config needed |
+| Bring your own certificate | `SENTINEL_TLS_CERT=/path/cert.pem` and `SENTINEL_TLS_KEY=/path/key.pem` |
+| Auto self-signed | `SENTINEL_TLS_AUTO=true` — Sentinel generates and stores a cert on first start |
 
-When using built-in TLS, set `SENTINEL_COOKIE_SECURE=true` so the session cookie is only sent over HTTPS.
+When using built-in TLS, also set `SENTINEL_COOKIE_SECURE=true`.
+
+### Reverse Proxy Examples
+
+**nginx** — with WebSocket and SSE support:
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:8080;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_buffering off;           # required for SSE
+    proxy_cache off;
+    proxy_read_timeout 86400s;     # keep SSE connection open
+}
+```
+
+**Caddy:**
+
+```caddy
+sentinel.example.com {
+    reverse_proxy localhost:8080
+}
+```
+
+Caddy handles TLS automatically via Let's Encrypt. No additional Sentinel config is required.
 
 ---
 

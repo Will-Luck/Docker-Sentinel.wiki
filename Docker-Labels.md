@@ -1,99 +1,86 @@
 # Docker Labels
 
-Sentinel reads Docker labels to configure per-container behaviour. Labels are set at container creation time.
+Sentinel reads and writes Docker labels to configure per-container behaviour. Labels are set at container creation time and are the primary source of truth for update policy.
 
-## Label Reference
+---
 
-| Label | Values | Default | Description |
-| ----- | ------ | ------- | ----------- |
-| `sentinel.policy` | `auto`, `manual`, `pinned` | `manual` | Per-container update policy |
-| `sentinel.maintenance` | `true` | _(absent)_ | Set by Sentinel during updates; read by Docker-Guardian to skip the container |
-| `sentinel.self` | `true` | _(absent)_ | Prevents Sentinel from updating its own container |
+## Sentinel Labels
+
+| Label | Values | Default | Purpose |
+| --- | --- | --- | --- |
+| `sentinel.policy` | `auto`, `manual`, `pinned` | `manual` | Container update policy |
+| `sentinel.self` | `true` | _(absent)_ | Marks the Sentinel container itself — prevents self-update |
+| `sentinel.maintenance` | `true` | _(absent)_ | Set during updates; read by Docker-Guardian to skip the container |
+| `sentinel.helper` | `true` | _(absent)_ | Marks ephemeral helper containers during self-update |
 | `sentinel.depends-on` | comma-separated names | _(absent)_ | Container dependencies for ordered updates |
 | `sentinel.hook.pre-update` | shell command | _(absent)_ | Command run inside the container before update |
 | `sentinel.hook.post-update` | shell command | _(absent)_ | Command run inside the new container after update |
 | `sentinel.hook.timeout` | integer (seconds) | `30` | Timeout for hook commands |
 
-## Policy
+---
 
-Controls when Sentinel applies updates.
+## Standard Labels Read by Sentinel
+
+| Label | Purpose |
+| --- | --- |
+| `com.docker.compose.project` | Groups containers into stacks on the dashboard |
+| `com.docker.swarm.task` | Filters Swarm task containers from the standalone container list |
+| `org.opencontainers.image.version` | Resolves the actual version behind mutable tags like `:latest` |
+
+---
+
+## Policy Details
 
 | Value | Behaviour |
-| ----- | --------- |
-| `auto` | Updates applied automatically when a new image is detected |
+| --- | --- |
+| `auto` | Updates applied immediately when a new image is detected |
 | `manual` | Updates queued for approval in the dashboard |
 | `pinned` | Container is never checked or updated |
 
-```bash
-docker run --label sentinel.policy=auto nginx:latest
-```
+The default for unlabelled containers is controlled by `SENTINEL_DEFAULT_POLICY` (default: `manual`).
 
-The default for unlabelled containers is set by `SENTINEL_DEFAULT_POLICY` (default `manual`).
+---
 
-## Maintenance
+## Notes on Specific Labels
 
-`sentinel.maintenance` is managed by Sentinel automatically — do not set it manually. It is applied before a container is stopped for update and removed after the update completes (or after rollback). [Docker-Guardian](https://github.com/Will-Luck/Docker-Guardian) reads this label to avoid restarting containers mid-update.
+### `sentinel.maintenance`
 
-## Self-Update Prevention
+Managed automatically by Sentinel — do not set it manually. Applied before a container is stopped for update and removed after the update completes or after rollback. [Docker-Guardian](https://github.com/Will-Luck/Docker-Guardian) reads this label to avoid restarting containers mid-update.
 
-```bash
-docker run -d \
-  --name docker-sentinel \
-  --label sentinel.self=true \
-  -v /var/run/docker.sock:/var/run/docker.sock:ro \
-  -v sentinel-data:/data \
-  -p 8080:8080 \
-  ghcr.io/will-luck/docker-sentinel:latest
-```
+### `sentinel.self`
 
-Without this label, Sentinel detects and updates its own image according to its assigned policy.
+Must be present on the Sentinel container itself when self-update via the dashboard is in use. Without it, Sentinel treats its own container as a normal update target and applies the configured policy.
 
-## Dependencies
+### `sentinel.hook.pre-update`
 
-Declares update ordering. When `SENTINEL_DEPS=true` (default), Sentinel topologically sorts containers so dependencies are updated before their dependents.
+A pre-update hook exiting with code `75` signals Sentinel to skip the update for that container without treating it as an error. Any other non-zero exit code aborts the update. Hooks require `SENTINEL_HOOKS=true`.
 
-```bash
-# Single dependency
-docker run --label sentinel.depends-on=postgres --name myapp myapp:latest
+If `SENTINEL_HOOKS_WRITE_LABELS=true`, hook configuration stored in the database is written back to the container labels when recreating it, so hooks survive updates without re-specifying them.
 
-# Multiple dependencies
-docker run --label "sentinel.depends-on=postgres,redis" --name worker worker:latest
-```
+---
 
-`com.docker.compose.depends_on` is also parsed automatically. Sentinel merges both sources — you do not need to duplicate Compose dependency declarations.
-
-## Lifecycle Hooks
-
-Hooks require `SENTINEL_HOOKS=true`. Commands are executed inside the container via `docker exec` using `/bin/sh -c`.
-
-```bash
-docker run -d \
-  --name postgres \
-  --label "sentinel.hook.pre-update=pg_dump -U postgres mydb > /backup/pre-update.sql" \
-  --label sentinel.hook.timeout=60 \
-  postgres:16
-```
-
-A pre-update hook exiting with code `75` signals Sentinel to skip the update for that container without treating it as an error. Any other non-zero exit code aborts the update.
-
-### Compose Example
+## Docker Compose Example
 
 ```yaml
 services:
-  postgres:
+  myapp:
+    image: myimage:latest
+    labels:
+      sentinel.policy: "auto"
+      sentinel.hook.pre-update: "nginx -t"
+      sentinel.hook.post-update: "nginx -s reload"
+      sentinel.hook.timeout: "60"
+      sentinel.depends-on: "db,redis"
+
+  db:
     image: postgres:16
     labels:
-      sentinel.policy: manual
-      sentinel.depends-on: ""
+      sentinel.policy: "manual"
       sentinel.hook.pre-update: "pg_dump -U postgres mydb > /backup/pre-update.sql"
-      sentinel.hook.post-update: "psql -U postgres -c 'SELECT 1'"
-      sentinel.hook.timeout: "60"
+      sentinel.hook.timeout: "120"
 
-  myapp:
-    image: myapp:latest
+  redis:
+    image: redis:7
     labels:
-      sentinel.policy: auto
-      sentinel.depends-on: postgres
+      sentinel.policy: "auto"
 ```
-
-If `SENTINEL_HOOKS_WRITE_LABELS=true`, Sentinel writes hook configuration stored in the database back to the container labels when recreating it, so hooks survive updates without needing to re-specify them.
