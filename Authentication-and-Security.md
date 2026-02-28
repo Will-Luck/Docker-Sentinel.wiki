@@ -50,6 +50,48 @@ The availability endpoint (`GET /api/auth/passkeys/available`) is public and ret
 
 ---
 
+## OIDC / Single Sign-On
+
+Login via OpenID Connect providers such as Authelia, Authentik, Keycloak, and others.
+
+| Variable | Purpose | Example |
+|----------|---------|---------|
+| `SENTINEL_OIDC_PROVIDER` | Provider URL (issuer) | `https://auth.example.com` |
+| `SENTINEL_OIDC_CLIENT_ID` | OAuth2 client ID | `sentinel` |
+| `SENTINEL_OIDC_CLIENT_SECRET` | OAuth2 client secret | _(from provider)_ |
+| `SENTINEL_OIDC_REDIRECT_URL` | Redirect URI after login | `https://sentinel.example.com/api/auth/oidc/callback` |
+| `SENTINEL_OIDC_AUTO_CREATE` | Auto-create user accounts on first login | `true` |
+| `SENTINEL_OIDC_DEFAULT_ROLE` | Role assigned to auto-created users | `viewer` |
+
+When configured, a **Sign in with SSO** button appears on the login page. Users authenticated via OIDC receive a standard Sentinel session.
+
+![Security Settings](images/10-settings-security.png)
+
+---
+
+## TOTP / Two-Factor Authentication
+
+Time-based one-time passwords as a second authentication factor.
+
+| Property | Detail |
+|----------|--------|
+| Algorithm | SHA-1 (RFC 6238 standard) |
+| Period | 30 seconds |
+| Digits | 6 |
+| Recovery codes | 8 single-use codes generated at enrolment |
+
+### Enabling 2FA
+
+1. Go to **My Account > Two-Factor Authentication**.
+2. Click **Enable 2FA**.
+3. Scan the QR code with an authenticator app (Google Authenticator, Authy, etc.).
+4. Enter the 6-digit code to confirm.
+5. Save the recovery codes in a secure location.
+
+After enabling, login requires both password and TOTP code. Recovery codes can be used if the authenticator is unavailable.
+
+---
+
 ## Sessions
 
 | Property | Detail |

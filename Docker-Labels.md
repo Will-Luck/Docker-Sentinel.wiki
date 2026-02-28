@@ -13,6 +13,15 @@ Sentinel reads and writes Docker labels to configure per-container behaviour. La
 | `sentinel.maintenance` | `true` | _(absent)_ | Set during updates; read by Docker-Guardian to skip the container |
 | `sentinel.helper` | `true` | _(absent)_ | Marks ephemeral helper containers during self-update |
 | `sentinel.depends-on` | comma-separated names | _(absent)_ | Container dependencies for ordered updates |
+| `sentinel.grace-period` | duration (e.g. `60s`, `5m`) | global setting | Per-container grace period override (max 1 hour) |
+| `sentinel.semver-constraint` | semver range (e.g. `^2.0.0`) | _(absent)_ | Restrict tag discovery to a semver range |
+| `sentinel.semver` | `minor`, `patch` | _(absent)_ | Restrict updates to minor-only or patch-only |
+| `sentinel.cron` | cron expression | _(absent)_ | Per-container update schedule |
+| `sentinel.update-delay` | duration (e.g. `3d`, `72h`) | _(absent)_ | Minimum image age before updating |
+| `sentinel.include` | regex pattern | _(absent)_ | Only update to tags matching this pattern |
+| `sentinel.exclude` | regex pattern | _(absent)_ | Skip tags matching this pattern |
+| `sentinel.pull-only` | `true` | _(absent)_ | Pull new images without restarting the container |
+| `sentinel.backup` | `true` | _(absent)_ | Retag the old image before updating |
 | `sentinel.hook.pre-update` | shell command | _(absent)_ | Command run inside the container before update |
 | `sentinel.hook.post-update` | shell command | _(absent)_ | Command run inside the new container after update |
 | `sentinel.hook.timeout` | integer (seconds) | `30` | Timeout for hook commands |
@@ -59,6 +68,38 @@ If `SENTINEL_HOOKS_WRITE_LABELS=true`, hook configuration stored in the database
 
 ---
 
+## Notes on New Labels
+
+### `sentinel.grace-period`
+
+Overrides the global `SENTINEL_GRACE_PERIOD` setting for a single container. Accepts Go duration strings (e.g. `60s`, `5m`). Maximum allowed value is 1 hour.
+
+### `sentinel.semver-constraint` and `sentinel.semver`
+
+Two ways to restrict which tags Sentinel considers for updates:
+
+- `sentinel.semver-constraint=^2.0.0` — allows any `2.x.x` but blocks `3.0.0+`
+- `sentinel.semver=minor` — allows patch and minor bumps within the current major version
+- `sentinel.semver=patch` — allows only patch bumps within the current minor version
+
+### `sentinel.update-delay`
+
+Prevents day-zero updates by requiring the new image to be at least the specified age. Useful for waiting until others have tested a new release.
+
+### `sentinel.include` and `sentinel.exclude`
+
+Regex patterns matched against tag names. `sentinel.include` acts as an allowlist (only matching tags are considered). `sentinel.exclude` acts as a blocklist (matching tags are skipped). Both can be used together — include is evaluated first.
+
+### `sentinel.pull-only`
+
+When set, Sentinel pulls new images but does not restart the container. Useful for pre-staging images during a maintenance window.
+
+### `sentinel.backup`
+
+Tags the current image with a backup label before pulling the new one. Backup images are cleaned up after the configurable expiry period.
+
+---
+
 ## Docker Compose Example
 
 ```yaml
@@ -67,6 +108,9 @@ services:
     image: myimage:latest
     labels:
       sentinel.policy: "auto"
+      sentinel.grace-period: "60s"
+      sentinel.semver: "minor"
+      sentinel.update-delay: "3d"
       sentinel.hook.pre-update: "nginx -t"
       sentinel.hook.post-update: "nginx -s reload"
       sentinel.hook.timeout: "60"
@@ -76,11 +120,14 @@ services:
     image: postgres:16
     labels:
       sentinel.policy: "manual"
+      sentinel.semver-constraint: "^16.0.0"
       sentinel.hook.pre-update: "pg_dump -U postgres mydb > /backup/pre-update.sql"
       sentinel.hook.timeout: "120"
+      sentinel.backup: "true"
 
   redis:
     image: redis:7
     labels:
       sentinel.policy: "auto"
+      sentinel.exclude: ".*-rc.*"
 ```

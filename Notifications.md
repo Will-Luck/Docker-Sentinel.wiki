@@ -16,6 +16,9 @@ Docker-Sentinel delivers notifications through multiple channels. Channels are c
 | Ntfy      | Server URL, topic, priority        | Self-hosted or ntfy.sh             |
 | Telegram  | Bot token, chat ID                 | Uses Telegram Bot API              |
 | Pushover  | App token, user key                | Push notifications to devices      |
+| Email/SMTP | Host, port, TLS, from, to, credentials | Standard SMTP email delivery  |
+| MQTT      | Broker URL, topic, credentials     | Publish events to MQTT broker      |
+| Apprise   | Apprise server URL                 | Integration with 100+ services via [Apprise](https://github.com/caronc/apprise) |
 | Webhook   | URL, optional custom headers       | Generic JSON POST                  |
 
 Multiple channels of the same provider type can be added (e.g. two Discord webhooks targeting different channels).
@@ -30,6 +33,26 @@ Multiple channels of the same provider type can be added (e.g. two Discord webho
 | `SENTINEL_WEBHOOK_HEADERS` | Webhook  |
 
 These remain supported for backwards compatibility. The web UI is recommended for new setups.
+
+### Home Assistant MQTT Discovery
+
+When using the MQTT provider, enable Home Assistant discovery to create native update entities in Home Assistant. Each monitored container appears as an `update` entity with:
+
+- Current and latest version displayed
+- Update badge in the Home Assistant sidebar
+- Install button to trigger updates from Home Assistant
+
+Configure discovery via the MQTT channel settings in the web UI. Requires an MQTT broker accessible by both Sentinel and Home Assistant.
+
+---
+
+## Customisable Templates
+
+Notification messages use Go `text/template` syntax. Each event type has a default template that can be overridden from **Settings > Notifications > Message Templates**.
+
+Available template variables include container name, old version, new version, timestamp, and outcome. Use the **Preview** button to test templates before saving. **Reset to Default** restores the built-in template for any event type.
+
+Providers that support Markdown (Telegram, ntfy) receive Markdown-formatted messages by default.
 
 ---
 

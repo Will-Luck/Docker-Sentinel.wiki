@@ -94,6 +94,7 @@ Reached by clicking a container name on the Dashboard.
 | Policy Override | Per-container policy distinct from the global default |
 | Notification Mode | Override notification behaviour for this container only |
 | Lifecycle Hooks | View and manage pre/post update hook commands |
+| Container Logs | Quick tail of container logs with line count selector (50/100/200/500) |
 | Version History | Timestamped log of every update applied to this container |
 
 ---
@@ -102,7 +103,7 @@ Reached by clicking a container name on the Dashboard.
 
 ![History](images/05-history.png)
 
-Full chronological log of every update Sentinel has applied. Each entry shows container name, old version, new version, timestamp, and outcome (success / failure). Filterable and searchable.
+Full chronological log of every update Sentinel has applied. Each entry shows container name, old version, new version, timestamp, and outcome (success / failure / rollback). Filterable and searchable. Export to CSV or JSON for audit trails.
 
 ---
 
@@ -111,6 +112,36 @@ Full chronological log of every update Sentinel has applied. Each entry shows co
 ![Logs](images/06-logs.png)
 
 All system and user actions with timestamps. When authentication is enabled, records which user triggered each action. Searchable by container name, action type, or username.
+
+---
+
+## Images
+
+![Images](images/07-images.png)
+
+Dedicated image management page listing all Docker images on the host.
+
+| Column | Description |
+| --- | --- |
+| Repository Tags | Image name and tag (multiple tags shown on separate lines) |
+| Image ID | Short 12-character SHA256 digest |
+| Size | Image size on disk |
+| Created | Relative creation time |
+| Status | In Use / Unused badge |
+| Actions | Remove button (disabled for in-use images) |
+
+### Filtering and Sorting
+
+- **All / In Use / Unused** filter pills
+- **Status / A-Z** sort pills
+
+### Manage Mode
+
+Click **Manage** to enter multi-select mode. The view auto-switches to Unused images (only unused images can be selected). Select images individually or use the header checkbox to select all. The bulk action bar allows removing all selected images at once.
+
+### Prune Dangling
+
+Click **Prune Dangling** to remove all untagged, unused images in one operation. Shows the number of images removed and space reclaimed.
 
 ---
 
@@ -135,7 +166,7 @@ Divided into tabs:
 
 ### Notification Channels
 
-Add, edit, test, and delete notification providers. Supported: Gotify, Slack, Discord, Ntfy, Telegram, Pushover, Webhook. Each channel has per-event filtering. See [Notifications](Notifications.md).
+Add, edit, test, and delete notification providers. Supported: Gotify, Slack, Discord, Ntfy, Telegram, Pushover, Email/SMTP, MQTT, Apprise, and Webhook. Each channel has per-event filtering and customisable message templates. See [Notifications](Notifications.md).
 
 ### Notification Behaviour
 
@@ -151,11 +182,9 @@ Lifecycle hook management. Only visible when `SENTINEL_HOOKS=true`. Toggle hook 
 
 ### Security
 
-TLS configuration and session settings.
+Authentication toggle, user management, create user, and Single Sign-On (OIDC) configuration. WebAuthn (passkey) settings are available from the Account page.
 
-### Auth
-
-User management, session expiry, WebAuthn (passkey) settings.
+![Security Settings](images/10-settings-security.png)
 
 ### Appearance
 
@@ -195,6 +224,7 @@ Click **Generate Token** to produce a one-time enrolment token for a new Agent.
 | Section | Actions |
 | --- | --- |
 | Password | Change account password |
+| Two-Factor Authentication | Enable/disable TOTP 2FA with QR code enrolment |
 | Passkeys | Register new passkeys, delete existing ones |
 | Sessions | View all active sessions; revoke individual sessions or all at once |
 | API Tokens | Create and delete long-lived Bearer tokens for automation |

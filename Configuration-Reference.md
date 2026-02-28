@@ -18,10 +18,15 @@ All configuration is via environment variables. Settings marked `*` can also be 
 | `SENTINEL_IMAGE_CLEANUP` | `true` | Remove old images after successful updates. `*` |
 | `SENTINEL_SCHEDULE` | _(empty)_ | Cron expression for scan timing (e.g. `0 2 * * *`). Overrides poll interval when set. `*` |
 | `SENTINEL_ROLLBACK_POLICY` | _(empty)_ | Policy to set on a container after rollback (e.g. `pinned`), to prevent retry loops |
+| `SENTINEL_MAINTENANCE_WINDOW` | _(empty)_ | Time-range expression for when auto updates are applied (e.g. `02:00-06:00`, `Sat 22:00-Sun 06:00`). `*` |
 | `SENTINEL_HOOKS` | `false` | Enable lifecycle hooks. `*` |
 | `SENTINEL_HOOKS_WRITE_LABELS` | `false` | Write hook config to container labels for portability. `*` |
 | `SENTINEL_DEPS` | `true` | Dependency-aware update ordering. `*` |
 | `SENTINEL_METRICS` | `false` | Enable Prometheus metrics at `/metrics`. `*` |
+| `SENTINEL_DOCKER_HOST` | _(empty)_ | Docker socket or TCP address. Overrides default socket path |
+| `SENTINEL_DOCKER_TLS_CERT` | _(empty)_ | TLS client certificate for Docker socket proxy |
+| `SENTINEL_DOCKER_TLS_KEY` | _(empty)_ | TLS client key for Docker socket proxy |
+| `SENTINEL_DOCKER_TLS_CA` | _(empty)_ | TLS CA certificate for Docker socket proxy |
 
 ---
 
@@ -43,9 +48,22 @@ All configuration is via environment variables. Settings marked `*` can also be 
 
 ---
 
+## OIDC / Single Sign-On
+
+| Variable | Default | Description |
+| -------- | ------- | ----------- |
+| `SENTINEL_OIDC_PROVIDER` | _(empty)_ | OpenID Connect issuer URL (e.g. `https://auth.example.com`) |
+| `SENTINEL_OIDC_CLIENT_ID` | _(empty)_ | OAuth2 client ID |
+| `SENTINEL_OIDC_CLIENT_SECRET` | _(empty)_ | OAuth2 client secret |
+| `SENTINEL_OIDC_REDIRECT_URL` | _(empty)_ | Redirect URI after login (e.g. `https://sentinel.example.com/api/auth/oidc/callback`) |
+| `SENTINEL_OIDC_AUTO_CREATE` | `false` | Auto-create user accounts on first OIDC login |
+| `SENTINEL_OIDC_DEFAULT_ROLE` | `viewer` | Role assigned to auto-created OIDC users |
+
+---
+
 ## Legacy Notifications
 
-These variables are still supported. The web UI (**Settings > Notifications**) is recommended for new setups and supports all seven providers.
+These variables are still supported. The web UI (**Settings > Notifications**) is recommended for new setups and supports all eleven providers.
 
 | Variable | Default | Description |
 | -------- | ------- | ----------- |

@@ -75,6 +75,7 @@ No authentication required.
 | `GET` | `/api/containers/{name}/row` | `containers.view` | HTML partial for SSE row update |
 | `GET` | `/api/containers/{name}/ghcr` | `containers.view` | GHCR alternative image info |
 | `GET` | `/api/containers/{name}/notify-pref` | `settings.view` | Per-container notification mode |
+| `GET` | `/api/containers/{name}/logs` | `containers.view` | Tail container logs (`?lines=100`) |
 | `GET` | `/api/stats` | `containers.view` | Dashboard stat card counts |
 | `GET` | `/api/events` | `containers.view` | SSE event stream |
 | `GET` | `/api/last-scan` | `containers.view` | Timestamp of last completed scan |
@@ -103,7 +104,18 @@ Queue key format: `name` for standalone containers, `hostID::name` in cluster mo
 | --- | --- | --- | --- |
 | `GET` | `/api/queue` | `containers.view` | List pending updates |
 | `GET` | `/api/history` | `history.view` | Update history |
+| `GET` | `/api/history/export` | `history.view` | Export history as CSV or JSON (`?format=csv` or `json`) |
 | `GET` | `/api/logs` | `logs.view` | Activity log entries |
+
+---
+
+## Images
+
+| Method | Path | Permission | Description |
+| --- | --- | --- | --- |
+| `GET` | `/api/images` | `containers.view` | List all Docker images with usage info |
+| `DELETE` | `/api/images/{id}` | `containers.manage` | Remove a Docker image |
+| `POST` | `/api/images/prune` | `containers.manage` | Prune dangling (unused, untagged) images |
 
 ---
 
@@ -128,6 +140,8 @@ Queue key format: `name` for standalone containers, `hostID::name` in cluster mo
 | `POST` | `/api/settings/general` | `settings.modify` | Save a general setting by key |
 | `POST` | `/api/settings/switch-role` | `settings.modify` | Switch server/agent mode |
 | `POST` | `/api/settings/metrics` | `settings.modify` | Toggle Prometheus metrics |
+| `GET` | `/api/settings/export` | `settings.view` | Export full configuration |
+| `POST` | `/api/settings/import` | `settings.modify` | Import configuration (merge semantics) |
 
 ---
 
@@ -208,6 +222,8 @@ All cluster endpoints require `settings.modify`.
 | `DELETE` | `/api/cluster/hosts/{id}` | Remove a host |
 | `POST` | `/api/cluster/hosts/{id}/revoke` | Revoke host certificate |
 | `POST` | `/api/cluster/hosts/{id}/drain` | Drain a host |
+| `POST` | `/api/cluster/update/{host}/{name}` | Trigger remote container update |
+| `POST` | `/api/cluster/approve/{host}/{name}` | Approve remote queued update |
 | `GET` | `/api/settings/cluster` | Cluster settings |
 | `POST` | `/api/settings/cluster` | Save cluster settings |
 
@@ -244,11 +260,12 @@ Only available when `SENTINEL_METRICS=true`.
 
 ---
 
-## Self-Update & About
+## Self-Update, Webhook & About
 
 | Method | Path | Permission | Description |
 | --- | --- | --- | --- |
 | `POST` | `/api/self-update` | `settings.modify` | Trigger Sentinel self-update |
+| `POST` | `/api/webhook` | (token-based) | Inbound webhook for CI/CD update signals (Docker Hub, GHCR, generic JSON) |
 | `GET` | `/api/about` | `settings.view` | Version, uptime, runtime stats |
 
 ---

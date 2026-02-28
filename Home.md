@@ -11,12 +11,12 @@ A container update orchestrator with a web dashboard, written in Go.
 | Page | Description |
 | ---- | ----------- |
 | [[Installation]] | Docker run, Compose, and Swarm deployment; first-run setup wizard |
-| [[Configuration-Reference]] | All 37 environment variables with defaults |
+| [[Configuration-Reference]] | All environment variables with defaults |
 | [[Docker-Labels]] | Per-container label reference for policies, hooks, and dependencies |
 | [[Web-UI-Guide]] | Screenshot walkthrough of every dashboard page |
 | [[REST-API-Reference]] | Complete REST API with methods, paths, and required permissions |
-| [[Authentication-and-Security]] | Sessions, passkeys, RBAC roles, CSRF protection, and TLS |
-| [[Notifications]] | Seven notification providers, event filtering, and daily digest |
+| [[Authentication-and-Security]] | Sessions, passkeys, OIDC/SSO, TOTP/2FA, RBAC roles, CSRF protection, and TLS |
+| [[Notifications]] | Eleven notification providers, event filtering, templates, and daily digest |
 | [[Cluster-Mode]] | Multi-host architecture, server/agent setup, and enrollment |
 | [[Lifecycle-Hooks]] | Pre/post-update hooks, exit code 75 skip behaviour, label persistence |
 | [[Upgrade-Guide]] | Version migration, breaking changes, and self-update |
