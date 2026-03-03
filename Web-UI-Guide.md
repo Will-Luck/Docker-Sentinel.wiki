@@ -6,6 +6,8 @@ Walkthrough of every page in the Docker-Sentinel web interface.
 
 ## Login
 
+![Login](images/login.png)
+
 Supports password and passkey (WebAuthn) authentication.
 
 | Detail | Value |
@@ -53,9 +55,17 @@ Containers are grouped by Docker Compose project (from the `com.docker.compose.p
 
 Status badges are interactive: hovering a running container shows a Stop badge, hovering a stopped container shows a Start badge. When an update is available, the badge becomes a clickable Update trigger.
 
-### Bulk Actions
+### Ports Column
 
-Select multiple containers using the row checkboxes, then use the bulk action bar to change policy across all selected containers in one operation.
+Port mappings are shown as clickable chips. When Nginx Proxy Manager is configured in Connectors, port chips link to the proxy domain instead of the raw host:port. Containers with many ports show the first two with a "+N more" expander.
+
+![Dashboard Ports](images/dashboard-ports.png)
+
+### Bulk Actions (Manage Mode)
+
+![Dashboard Manage Mode](images/dashboard-manage.png)
+
+Click **Manage** to enter manage mode. Select multiple containers using the row checkboxes, then use the bulk action bar to change policy across all selected containers in one operation.
 
 All pages support Light, Dark, and Auto (follows system preference) themes.
 
@@ -147,6 +157,8 @@ Add, edit, test, and delete notification providers. Supported: Gotify, Slack, Di
 
 ### Registries
 
+![Registries](images/settings-registries.png)
+
 Credential management for private registries. Docker Hub rate limit status is displayed here. Credentials are applied automatically when pulling image metadata.
 
 ### Hooks
@@ -161,7 +173,9 @@ TLS configuration and session settings.
 
 ### Appearance
 
-Theme selector: Light, Dark, or Auto (follows OS preference). Stored per-browser.
+![Appearance](images/settings-appearance.png)
+
+Theme selector (Light, Dark, Auto), default group collapse behaviour, and dashboard column visibility toggles. Stored per-browser.
 
 ### About
 
@@ -188,8 +202,18 @@ Only visible when `SENTINEL_CLUSTER=true`. Manages enrolled Agent hosts.
 
 Click **Generate Token** to produce a one-time enrolment token for a new Agent.
 
+![Cluster Enrol](images/cluster-enroll.png)
+
 ### Connectors
 
-![Connectors](images/connectors.png)
+![Connectors NPM](images/connectors.png)
 
 Portainer and Nginx Proxy Manager integrations. Configure URLs and credentials to enable port-to-URL mapping and proxy host management from within Sentinel.
+
+![Connectors Portainer](images/connectors-portainer.png)
+
+### Swarm Services
+
+![Service Detail](images/service-detail.png)
+
+When Docker Swarm is active, Swarm services appear in a separate section on the dashboard with replica counts and published ports. Click a service name to view its detail page showing task distribution across nodes.

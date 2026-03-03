@@ -191,7 +191,17 @@ The enrollment token signing key is a dedicated random secret (not derived from 
 | Remove | `DELETE /api/cluster/hosts/{id}` | Disconnect agent, delete from registry |
 | Revoke | `POST /api/cluster/hosts/{id}/revoke` | Add cert serial to CRL, disconnect, delete from registry |
 
-![Connectors](images/connectors.png)
+### Enrolling a New Agent
+
+![Cluster Enrol](images/cluster-enroll.png)
+
+Click **Generate Token** on the Cluster page to produce a one-time enrolment token, then run the displayed `docker run` command on the new host.
+
+### Connectors
+
+![Connectors NPM](images/connectors.png)
+
+![Connectors Portainer](images/connectors-portainer.png)
 
 ---
 
