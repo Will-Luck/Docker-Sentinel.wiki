@@ -1,96 +1,131 @@
 # Configuration Reference
 
-All configuration is via environment variables. Settings marked `*` can also be changed at runtime from the web UI without a container restart; changes are persisted to the database and survive restarts.
-
----
+All configuration is via environment variables. Most settings can also be changed at runtime through the web UI (Settings page), in which case the DB-stored value takes precedence over the env var after the first change.
 
 ## Core
 
 | Variable | Default | Description |
-| -------- | ------- | ----------- |
-| `SENTINEL_DOCKER_SOCK` | `/var/run/docker.sock` | Docker socket path |
-| `SENTINEL_POLL_INTERVAL` | `6h` | Scan interval (e.g. `1h`, `30m`). `*` |
-| `SENTINEL_GRACE_PERIOD` | `30s` | Wait after update before health check. `*` |
-| `SENTINEL_DEFAULT_POLICY` | `manual` | Policy for unlabelled containers: `auto`, `manual`, or `pinned`. `*` |
-| `SENTINEL_LATEST_AUTO_UPDATE` | `true` | Auto-update `:latest`-tagged containers on digest change. `*` |
-| `SENTINEL_DB_PATH` | `/data/sentinel.db` | BoltDB database path |
-| `SENTINEL_LOG_JSON` | `true` | JSON structured logging. Set `false` for human-readable output |
-| `SENTINEL_IMAGE_CLEANUP` | `true` | Remove old images after successful updates. `*` |
-| `SENTINEL_SCHEDULE` | _(empty)_ | Cron expression for scan timing (e.g. `0 2 * * *`). Overrides poll interval when set. `*` |
-| `SENTINEL_ROLLBACK_POLICY` | _(empty)_ | Policy to set on a container after rollback (e.g. `pinned`), to prevent retry loops |
-| `SENTINEL_MAINTENANCE_WINDOW` | _(empty)_ | Time-range expression for when auto updates are applied (e.g. `02:00-06:00`, `Sat 22:00-Sun 06:00`). `*` |
-| `SENTINEL_HOOKS` | `false` | Enable lifecycle hooks. `*` |
-| `SENTINEL_HOOKS_WRITE_LABELS` | `false` | Write hook config to container labels for portability. `*` |
-| `SENTINEL_DEPS` | `true` | Dependency-aware update ordering. `*` |
-| `SENTINEL_METRICS` | `false` | Enable Prometheus metrics at `/metrics`. `*` |
-| `SENTINEL_DOCKER_HOST` | _(empty)_ | Docker socket or TCP address. Overrides default socket path |
-| `SENTINEL_DOCKER_TLS_CERT` | _(empty)_ | TLS client certificate for Docker socket proxy |
-| `SENTINEL_DOCKER_TLS_KEY` | _(empty)_ | TLS client key for Docker socket proxy |
-| `SENTINEL_DOCKER_TLS_CA` | _(empty)_ | TLS CA certificate for Docker socket proxy |
+|----------|---------|-------------|
+| `SENTINEL_DOCKER_SOCK` | `/var/run/docker.sock` | Path to the Docker socket |
+| `SENTINEL_DB_PATH` | `/data/sentinel.db` | Path to the BoltDB database file |
+| `SENTINEL_LOG_JSON` | `true` | Output logs as JSON. Set `false` for human-readable text |
+| `SENTINEL_DEFAULT_POLICY` | `manual` | Default update policy for containers without a `sentinel.policy` label. One of: `auto`, `manual`, `pinned` |
+| `SENTINEL_LATEST_AUTO_UPDATE` | `false` | Auto-update containers using `:latest` tag regardless of default policy |
+| `SENTINEL_IMAGE_CLEANUP` | `true` | Remove old images after successful updates |
+| `SENTINEL_IMAGE_BACKUP` | `false` | Tag old images before removal for rollback recovery |
+| `SENTINEL_SHOW_STOPPED` | `false` | Include stopped containers in the dashboard |
+| `SENTINEL_REMOVE_VOLUMES` | `false` | Remove anonymous volumes when replacing containers |
+| `SENTINEL_DEPS` | `true` | Dependency-aware updates (respects container links and depends_on ordering) |
+| `SENTINEL_HOST` | _(auto-detected)_ | Docker host IP or hostname, used for port links in the dashboard |
 
----
-
-## Web & Authentication
+## Polling and Scheduling
 
 | Variable | Default | Description |
-| -------- | ------- | ----------- |
-| `SENTINEL_WEB_ENABLED` | `true` | Enable web dashboard and API |
-| `SENTINEL_WEB_PORT` | `8080` | Web dashboard listen port |
-| `SENTINEL_AUTH_ENABLED` | _(auto)_ | Force auth on (`true`) or off (`false`). Omit to auto-detect: enabled when users exist |
-| `SENTINEL_SESSION_EXPIRY` | `720h` | Session lifetime (30 days) |
-| `SENTINEL_COOKIE_SECURE` | `true` | Set `Secure` flag on session cookies. Disable for HTTP-only setups |
-| `SENTINEL_TLS_CERT` | _(empty)_ | TLS certificate file path (PEM). Must be set with `SENTINEL_TLS_KEY` |
-| `SENTINEL_TLS_KEY` | _(empty)_ | TLS private key file path (PEM). Must be set with `SENTINEL_TLS_CERT` |
-| `SENTINEL_TLS_AUTO` | `false` | Generate a self-signed TLS certificate on startup |
-| `SENTINEL_WEBAUTHN_RPID` | _(empty)_ | WebAuthn Relying Party ID (e.g. `sentinel.example.com`). Requires `SENTINEL_WEBAUTHN_ORIGINS` |
-| `SENTINEL_WEBAUTHN_DISPLAY_NAME` | `Docker-Sentinel` | WebAuthn display name shown by authenticators |
-| `SENTINEL_WEBAUTHN_ORIGINS` | _(empty)_ | Allowed WebAuthn origins, comma-separated (e.g. `https://sentinel.example.com`) |
+|----------|---------|-------------|
+| `SENTINEL_POLL_INTERVAL` | `6h` | How often to scan for updates (Go duration: `30m`, `1h`, `6h`) |
+| `SENTINEL_GRACE_PERIOD` | `30s` | Wait time after starting a new container before health-checking |
+| `SENTINEL_SCHEDULE` | _(empty)_ | Global cron expression for scan scheduling (overrides poll interval when set) |
+| `SENTINEL_MAINTENANCE_WINDOW` | _(empty)_ | Time-range expression restricting when auto-updates can run (e.g. `02:00-06:00`) |
+| `SENTINEL_SCAN_CONCURRENCY` | `1` | Number of parallel registry checks per scan cycle (max 50) |
+| `SENTINEL_ROLLBACK_POLICY` | _(empty)_ | Policy applied to a container after automatic rollback. One of: `manual`, `pinned`, or empty (keep current) |
 
----
-
-## OIDC / Single Sign-On
+## Web Dashboard
 
 | Variable | Default | Description |
-| -------- | ------- | ----------- |
-| `SENTINEL_OIDC_PROVIDER` | _(empty)_ | OpenID Connect issuer URL (e.g. `https://auth.example.com`) |
-| `SENTINEL_OIDC_CLIENT_ID` | _(empty)_ | OAuth2 client ID |
-| `SENTINEL_OIDC_CLIENT_SECRET` | _(empty)_ | OAuth2 client secret |
-| `SENTINEL_OIDC_REDIRECT_URL` | _(empty)_ | Redirect URI after login (e.g. `https://sentinel.example.com/api/auth/oidc/callback`) |
-| `SENTINEL_OIDC_AUTO_CREATE` | `false` | Auto-create user accounts on first OIDC login |
-| `SENTINEL_OIDC_DEFAULT_ROLE` | `viewer` | Role assigned to auto-created OIDC users |
+|----------|---------|-------------|
+| `SENTINEL_WEB_ENABLED` | `true` | Enable the web dashboard and REST API |
+| `SENTINEL_WEB_PORT` | `8080` | Port for the web server |
 
----
-
-## Legacy Notifications
-
-These variables are still supported. The web UI (**Settings > Notifications**) is recommended for new setups and supports all eleven providers.
+## Authentication
 
 | Variable | Default | Description |
-| -------- | ------- | ----------- |
-| `SENTINEL_GOTIFY_URL` | _(empty)_ | Gotify server URL |
+|----------|---------|-------------|
+| `SENTINEL_AUTH_ENABLED` | _(nil; DB default: true)_ | Enable authentication. When unset, uses the DB-stored value (true on fresh installs) |
+| `SENTINEL_SESSION_EXPIRY` | `720h` (30 days) | Session cookie lifetime |
+| `SENTINEL_COOKIE_SECURE` | `true` | Set the `Secure` flag on session cookies. Disable if not using HTTPS |
+
+## TLS
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `SENTINEL_TLS_CERT` | _(empty)_ | Path to TLS certificate PEM file |
+| `SENTINEL_TLS_KEY` | _(empty)_ | Path to TLS private key PEM file |
+| `SENTINEL_TLS_AUTO` | `false` | Auto-generate a self-signed TLS certificate on startup |
+
+Both `SENTINEL_TLS_CERT` and `SENTINEL_TLS_KEY` must be set together, or both left empty. `SENTINEL_TLS_AUTO` is an alternative that generates a self-signed certificate without needing files.
+
+## WebAuthn (Passkeys)
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `SENTINEL_WEBAUTHN_RPID` | _(empty)_ | Relying Party ID, typically the hostname (e.g. `sentinel.example.com`). Required to enable passkeys |
+| `SENTINEL_WEBAUTHN_DISPLAY_NAME` | `Docker-Sentinel` | Display name shown by authenticators during registration |
+| `SENTINEL_WEBAUTHN_ORIGINS` | _(empty)_ | Comma-separated list of allowed origins (e.g. `https://sentinel.example.com`). Required when RPID is set |
+
+All three variables must be configured to enable passkey authentication. `SENTINEL_WEBAUTHN_RPID` and `SENTINEL_WEBAUTHN_ORIGINS` must both be set or both empty.
+
+## Notifications
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `SENTINEL_GOTIFY_URL` | _(empty)_ | Gotify server URL (e.g. `https://gotify.example.com`) |
 | `SENTINEL_GOTIFY_TOKEN` | _(empty)_ | Gotify application token |
-| `SENTINEL_WEBHOOK_URL` | _(empty)_ | Webhook URL for JSON POST notifications |
-| `SENTINEL_WEBHOOK_HEADERS` | _(empty)_ | Custom webhook headers, comma-separated `Key:Value` pairs |
+| `SENTINEL_WEBHOOK_URL` | _(empty)_ | Webhook endpoint URL for JSON POST notifications |
+| `SENTINEL_WEBHOOK_HEADERS` | _(empty)_ | Extra headers for webhook requests, comma-separated `Key:Value` pairs |
 
----
+Additional notification providers (Slack, Discord, Ntfy, Telegram, Pushover, Email, MQTT, Apprise) are configured through the web UI Settings page rather than environment variables.
 
-## Cluster
+## Cluster Mode
 
 | Variable | Default | Description |
-| -------- | ------- | ----------- |
-| `SENTINEL_MODE` | _(auto)_ | Instance role: `server` or `agent`. Omit for standalone |
-| `SENTINEL_CLUSTER` | `false` | Enable cluster mode on a server instance (starts gRPC listener) |
-| `SENTINEL_CLUSTER_PORT` | `9443` | gRPC listen port (server) or connect port (agent) |
-| `SENTINEL_CLUSTER_DIR` | `/data/cluster` | Directory for mTLS certificates and cluster state |
-| `SENTINEL_SERVER_ADDR` | _(empty)_ | Server gRPC address for agents (`host:port`). Required in agent mode |
-| `SENTINEL_ENROLL_TOKEN` | _(empty)_ | One-time enrollment token for agent registration (from the server Cluster page) |
-| `SENTINEL_HOST_NAME` | _(empty)_ | Display name for this host in the cluster view |
-| `SENTINEL_GRACE_PERIOD_OFFLINE` | `30m` | Time an agent can be offline before it enters autonomous mode |
+|----------|---------|-------------|
+| `SENTINEL_MODE` | _(empty)_ | Node role: `server` or `agent`. Empty defaults to standalone server |
+| `SENTINEL_CLUSTER` | `false` | Enable the gRPC cluster listener (server mode) |
+| `SENTINEL_CLUSTER_PORT` | `9443` | gRPC port for cluster communication |
+| `SENTINEL_CLUSTER_DIR` | `/data/cluster` | Directory for CA and node certificates (auto-generated mTLS) |
+| `SENTINEL_SERVER_ADDR` | _(empty)_ | Server gRPC address for agent enrolment (e.g. `server-host:9443`) |
+| `SENTINEL_ENROLL_TOKEN` | _(empty)_ | One-time token for agent enrolment (generated by the server) |
+| `SENTINEL_HOST_NAME` | _(empty)_ | Human-readable label for this node in the cluster dashboard |
+| `SENTINEL_GRACE_PERIOD_OFFLINE` | `30m` | Time before an agent switches to autonomous mode when the server is unreachable |
 
----
+## Integrations
 
-## Notes
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `SENTINEL_PORTAINER_URL` | _(empty)_ | Portainer API URL (e.g. `https://portainer.example.com:9443`) |
+| `SENTINEL_PORTAINER_TOKEN` | _(empty)_ | Portainer API token for container metadata enrichment |
+| `SENTINEL_NPM_URL` | _(empty)_ | Nginx Proxy Manager API URL |
+| `SENTINEL_NPM_EMAIL` | _(empty)_ | NPM login email |
+| `SENTINEL_NPM_PASSWORD` | _(empty)_ | NPM login password |
 
-- Variables marked `*` can be changed at runtime via **Settings** without restarting the container.
-- **Duration format:** Go duration strings — e.g. `30s`, `5m`, `6h`, `168h`.
-- **Cron format:** standard 5-field (`minute hour dom month dow`) or 6-field with an optional leading seconds field. Uses [robfig/cron v3](https://github.com/robfig/cron).
+## Lifecycle Hooks
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `SENTINEL_HOOKS` | `false` | Enable lifecycle hooks (pre/post-update scripts) |
+| `SENTINEL_HOOKS_WRITE_LABELS` | `false` | Allow hooks to write Docker labels on containers |
+
+## Metrics
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `SENTINEL_METRICS` | `false` | Enable the Prometheus metrics endpoint (`/metrics`) |
+| `SENTINEL_METRICS_TEXTFILE` | _(empty)_ | Path for node_exporter textfile collector output (writes `.prom` file instead of serving HTTP) |
+
+## Duration Format
+
+Environment variables accepting durations use Go's `time.Duration` syntax:
+
+| Suffix | Meaning | Example |
+|--------|---------|---------|
+| `s` | Seconds | `30s` |
+| `m` | Minutes | `5m` |
+| `h` | Hours | `6h` |
+
+Combine as needed: `1h30m`, `2h45m30s`.
+
+## See Also
+
+- [Docker Labels](Docker-Labels) for per-container configuration via labels
+- [Installation](Installation) for deployment options
+- [Notifications](Notifications) for detailed notification provider setup

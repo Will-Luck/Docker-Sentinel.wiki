@@ -24,7 +24,7 @@
 
 ### "failed to load containers" on first start
 
-The initial scan ran before setup completed. Fixed in v2.3.1 — the scan now waits until the dashboard is loaded. On older versions this is harmless; the next scan cycle will succeed.
+The initial scan ran before setup completed. Fixed in v2.3.1: the scan now waits until the dashboard is loaded. On older versions this is harmless; the next scan cycle will succeed.
 
 ### Setup wizard expired
 
@@ -40,7 +40,7 @@ docker restart docker-sentinel
 Error: Cannot connect to the Docker daemon at unix:///var/run/docker.sock
 ```
 
-Ensure the socket is mounted:
+Verify the socket is mounted:
 
 ```bash
 -v /var/run/docker.sock:/var/run/docker.sock:ro
@@ -60,9 +60,9 @@ The dashboard **Rate Limits** stat card shows remaining quota. Add Docker Hub cr
 
 ### SSE connection drops / dashboard not updating
 
-- Set `proxy_buffering off` on your reverse proxy — required for SSE.
+- Set `proxy_buffering off` on your reverse proxy. Required for SSE.
 - Raise `proxy_read_timeout` to at least `86400s`.
-- Ensure no CDN or caching layer buffers responses.
+- Check that no CDN or caching layer is buffering responses.
 
 ### WebAuthn not working
 
@@ -75,12 +75,12 @@ The dashboard **Rate Limits** stat card shows remaining quota. Add Docker Hub cr
 1. Confirm the server is listening: `SENTINEL_CLUSTER_PORT` defaults to `9443`.
 2. Verify the firewall allows the cluster port.
 3. Check `SENTINEL_SERVER_ADDR` includes the port (e.g. `192.168.1.10:9443`).
-4. Enrolment tokens are single-use — generate a new one if the first attempt failed.
+4. Enrolment tokens are single-use. Generate a new one if the first attempt failed.
 5. Check agent logs for certificate errors.
 
 ### Container not updating
 
-1. Check the container's policy — `pinned` containers are never updated.
+1. Check the container's policy. `pinned` containers are never updated.
 2. Check whether the scheduler is paused (**Settings > Scanning**).
 3. Check container name filters (**Settings > Scanning > Filters**).
 4. For `:latest` tags: verify `SENTINEL_LATEST_AUTO_UPDATE=true`.
@@ -89,7 +89,7 @@ The dashboard **Rate Limits** stat card shows remaining quota. Add Docker Hub cr
 
 ### Rollback not available
 
-Rollback requires a pre-update snapshot taken by Sentinel. If the container was never updated by Sentinel, no snapshot exists. Check available disk space — snapshot data is stored in BoltDB.
+Rollback requires a pre-update snapshot taken by Sentinel. If the container was never updated by Sentinel, no snapshot exists. Check available disk space; snapshot data is stored in BoltDB.
 
 ---
 
@@ -135,7 +135,7 @@ State is in BoltDB at `/data/sentinel.db`.
 # Back up
 docker cp docker-sentinel:/data/sentinel.db ./backup.db
 
-# Full reset (wipes all data — setup wizard will reappear)
+# Full reset (wipes all data, setup wizard will reappear)
 docker stop docker-sentinel
 docker volume rm sentinel-data
 ```

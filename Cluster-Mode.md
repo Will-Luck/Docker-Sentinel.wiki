@@ -2,45 +2,78 @@
 
 Cluster mode lets a single Sentinel **server** manage containers across multiple Docker hosts via lightweight **agents**. Communication uses gRPC bidirectional streaming over mutual TLS (TLS 1.3 minimum), with protobuf-serialised messages.
 
-![Cluster](images/10-cluster.png)
+![Cluster](images/cluster.png)
 
 ---
 
 ## Architecture
 
 ```text
-┌─────────────────────────────────┐
-│  Server (192.168.1.10)          │
-│  - Web UI      :8080            │
-│  - gRPC        :9443            │
-│  - Certificate Authority        │
-│  - Issues mTLS certs to agents  │
-└────────────┬────────────────────┘
-             │ gRPC / mTLS
-     ┌───────┴────────┐
-     ▼                ▼
-Agent (host-a)    Agent (host-b)
-:8080 (local)     :8080 (local)
-Reports state,    Reports state,
-executes cmds     executes cmds
+                    ┌──────────────────────────────┐
+                    │  Server                       │
+                    │  - Web UI          :8080      │
+                    │  - gRPC            :9443      │
+                    │  - Certificate Authority      │
+                    │  - Host registry (BoltDB)     │
+                    └──────┬───────────┬────────────┘
+                           │           │
+                    gRPC/mTLS    gRPC/mTLS
+                           │           │
+              ┌────────────┘           └────────────┐
+              ▼                                     ▼
+     ┌─────────────────┐               ┌─────────────────┐
+     │  Agent (host-a)  │               │  Agent (host-b)  │
+     │  Reports state   │               │  Reports state   │
+     │  Executes cmds   │               │  Executes cmds   │
+     └─────────────────┘               └─────────────────┘
 ```
 
-| Component | Role                                                         |
-|-----------|--------------------------------------------------------------|
-| Server    | Central dashboard, certificate authority, command dispatcher |
-| Agent     | Connects to server, reports container state, executes cmds   |
-| Transport | gRPC (bidirectional streaming), protobuf                     |
-| Security  | Mutual TLS - server signs each agent certificate             |
+| Component | Role |
+|-----------|------|
+| Server | Central dashboard, certificate authority, command dispatcher, host registry |
+| Agent | Connects to server, reports container state, executes commands locally |
+| Transport | gRPC with protobuf serialisation, bidirectional streaming |
+| Security | Mutual TLS with built-in CA. Server signs each agent's certificate. |
 
 ### gRPC Services
 
 Defined in `internal/cluster/proto/sentinel.proto`.
 
-| Service             | RPC           | Description                                              |
-|---------------------|---------------|----------------------------------------------------------|
-| `EnrollmentService` | `Enroll`      | Unary - agent presents token + CSR; receives signed cert |
-| `AgentService`      | `Channel`     | Bidi-stream - persistent command/event channel           |
-| `AgentService`      | `ReportState` | Unary - periodic container state push                    |
+| Service | RPC | Type | Description |
+|---------|-----|------|-------------|
+| `EnrollmentService` | `Enroll` | Unary | Agent presents token + CSR, receives signed cert |
+| `AgentService` | `Channel` | Bidi-stream | Persistent command/event channel |
+| `AgentService` | `ReportState` | Unary | Full container state snapshot |
+
+### Message Types
+
+**Server to Agent:**
+
+| Message | Purpose |
+|---------|---------|
+| `ListContainersRequest` | Request a fresh container list |
+| `UpdateContainerRequest` | Trigger a container update (pull, stop, recreate, start) |
+| `ContainerActionRequest` | Stop, start, or restart a container |
+| `FetchLogsRequest` | Retrieve container logs |
+| `PullImageRequest` | Pre-pull an image |
+| `RunHookRequest` | Execute a command inside a container |
+| `PolicySync` | Push policy updates to the agent cache |
+| `SettingsSync` | Push operational settings to the agent cache |
+| `CertRenewalResponse` | Deliver a renewed certificate |
+
+**Agent to Server:**
+
+| Message | Purpose |
+|---------|---------|
+| `Heartbeat` | Periodic keepalive with version and feature flags |
+| `ContainerList` | Container state snapshot |
+| `UpdateResult` | Outcome of an update operation |
+| `ContainerActionResult` | Outcome of a stop/start/restart |
+| `FetchLogsResult` | Container log output |
+| `HookResult` | Hook execution result with exit code |
+| `RollbackResult` | Outcome of a rollback |
+| `OfflineJournal` | Batch replay of actions taken while disconnected |
+| `CertRenewalCSR` | Certificate renewal request |
 
 ---
 
@@ -58,20 +91,27 @@ docker run -d \
   ghcr.io/will-luck/docker-sentinel:latest
 ```
 
-| Port | Purpose               |
-|------|-----------------------|
-| 8080 | Web UI                |
-| 9443 | gRPC cluster endpoint |
+| Port | Purpose |
+|------|---------|
+| 8080 | Web UI and REST API |
+| 9443 | gRPC cluster endpoint (mTLS) |
 
 Alternatively, run without `SENTINEL_CLUSTER=true` and select **Server** role with cluster mode enabled during the setup wizard at `http://server:8080/setup`.
+
+On first start, the server:
+
+1. Creates a self-signed CA in `SENTINEL_CLUSTER_DIR` (default `/data/cluster`).
+2. Generates an HMAC signing key for enrollment tokens.
+3. Issues an ephemeral server certificate from the CA.
+4. Starts the gRPC listener on `SENTINEL_CLUSTER_PORT`.
 
 ---
 
 ## Agent Enrollment
 
-### Method 1 — Setup Wizard
+### Method 1: Setup Wizard
 
-1. On the server, go to **Cluster** page and click **Generate Enrollment Token**. Tokens are single-use.
+1. On the server, go to the **Cluster** page and click **Generate Enrollment Token**. Tokens are single-use and expire after the configured duration.
 2. Start a plain Sentinel container on the agent host:
 
 ```bash
@@ -84,11 +124,11 @@ docker run -d \
   ghcr.io/will-luck/docker-sentinel:latest
 ```
 
-3. Navigate to `http://agent:8080/setup`, select **Agent** role, enter the server address and token, and complete the wizard.
+3. Navigate to `http://agent:8080/setup`, select **Agent** role, enter the server address and enrollment token, and complete the wizard.
 
-### Method 2 — Pre-Configured (Headless)
+### Method 2: Pre-Configured (Headless)
 
-Set `SENTINEL_ENROLL_TOKEN` and the agent auto-enrolls on startup — no wizard needed.
+Set `SENTINEL_ENROLL_TOKEN` and the agent auto-enrolls on startup with no wizard needed.
 
 ```bash
 docker run -d \
@@ -97,69 +137,224 @@ docker run -d \
   -v /var/run/docker.sock:/var/run/docker.sock:ro \
   -v sentinel-agent-data:/data \
   -e SENTINEL_MODE=agent \
-  -e SENTINEL_SERVER_ADDR=server-ip:9443 \
+  -e SENTINEL_SERVER_ADDR=10.0.0.10:9443 \
   -e SENTINEL_ENROLL_TOKEN=<token> \
-  -e SENTINEL_HOST_NAME=my-agent \
+  -e SENTINEL_HOST_NAME=worker-1 \
   ghcr.io/will-luck/docker-sentinel:latest
 ```
 
----
+### Enrollment Flow (Internal)
 
-## Enrollment Flow
-
-1. Server admin generates a one-time enrollment token (`POST /api/cluster/enroll-token`).
-2. Agent sends `Enroll` RPC with token + PKCS#10 CSR.
-3. Server validates the token (consumed on use), signs the CSR, returns signed cert + CA cert.
-4. Agent stores cert, key, and CA cert in `SENTINEL_CLUSTER_DIR` (default `/data/cluster`).
-5. All subsequent communication is authenticated via mTLS — no further token exchange.
+1. Server admin generates a one-time token (`POST /api/cluster/enroll-token`). Only the HMAC-SHA256 hash is stored; the plaintext is shown once.
+2. Agent generates an ECDSA P-256 key pair and creates a PKCS#10 CSR.
+3. Agent connects to the server **without** a client certificate (TLS with `InsecureSkipVerify` since it doesn't have the CA cert yet).
+4. Agent sends `Enroll` RPC with the token and CSR.
+5. Server validates the token (HMAC comparison), marks it used, signs the CSR.
+6. Server returns: host ID, CA certificate PEM, signed agent certificate PEM.
+7. Agent persists `ca.pem`, `agent.pem`, `agent-key.pem`, and `host-id` to `SENTINEL_CLUSTER_DIR`.
+8. All subsequent connections use mTLS with the enrolled certificate.
 
 ---
 
 ## mTLS Security
 
-| Property              | Detail                                                    |
-|-----------------------|-----------------------------------------------------------|
-| Minimum TLS version   | 1.3                                                       |
-| Certificate authority | Server acts as its own CA                                 |
-| CSR format            | PKCS#10                                                   |
-| Certificate storage   | `/data/cluster` on each agent                             |
-| Revocation            | Revoked certificates added to CRL; agent cannot reconnect |
-| Renewal               | Agent monitors expiry and sends a new CSR proactively     |
+| Property | Detail |
+|----------|--------|
+| CA algorithm | ECDSA P-256 |
+| CA validity | 10 years |
+| Certificate validity | 1 year (server and agent) |
+| Minimum TLS version | 1.3 |
+| Server cert key usage | ServerAuth + ClientAuth |
+| Agent cert key usage | ClientAuth only |
+| Server SAN | localhost, 127.0.0.1, ::1, plus all private IPs from host interfaces |
+| Token signing | HMAC-SHA256 with a random 32-byte key (persisted to `hmac-key.bin`) |
+| Revocation | Certificate serial added to BoltDB CRL; checked at TLS handshake and per-RPC |
+| Certificate renewal | Agent sends a new CSR when cert approaches expiry; server signs and delivers it inline |
+
+The enrollment token signing key is a dedicated random secret (not derived from the CA certificate). It is generated on first run and stored with 0600 permissions.
 
 ---
 
 ## Host Lifecycle
 
-| Action  | Effect                                                              |
-|---------|---------------------------------------------------------------------|
-| Online  | Agent connected - containers visible on server dashboard            |
-| Offline | Agent disconnected - shown as offline, no commands dispatched       |
-| Drain   | Stop scheduling updates on this host; existing operations finish    |
-| Revoke  | Add agent cert to CRL - agent cannot reconnect without re-enrolling |
-| Remove  | Delete host from cluster registry entirely                          |
+| State | Description |
+|-------|-------------|
+| Active | Agent connected. Containers visible on the dashboard. Commands dispatched normally. |
+| Paused | No new updates dispatched. In-progress operations finish. Agent remains connected. |
+| Decommissioned | Certificate revoked. Agent cannot reconnect without re-enrolling. |
+
+### Actions
+
+| Action | API | Effect |
+|--------|-----|--------|
+| Pause | `POST /api/cluster/hosts/{id}/pause` | Stop scheduling updates on this host |
+| Remove | `DELETE /api/cluster/hosts/{id}` | Disconnect agent, delete from registry |
+| Revoke | `POST /api/cluster/hosts/{id}/revoke` | Add cert serial to CRL, disconnect, delete from registry |
+
+![Connectors](images/connectors.png)
+
+---
+
+## Remote Container Management
+
+From the server dashboard, operators can manage containers on any connected agent host:
+
+| Operation | Description |
+|-----------|-------------|
+| List containers | Real-time container list with state, image, ports |
+| Update | Pull new image, stop, remove, recreate with same config |
+| Stop / Start / Restart | Container lifecycle actions |
+| View logs | Fetch the last N lines of container output (max 500) |
+| Run hooks | Execute commands inside containers |
+
+All operations use synchronous request/response over the bidirectional gRPC stream. The server registers a response channel before sending a command and blocks until the agent replies or a timeout occurs.
+
+### Update Flow (Remote)
+
+1. Server sends `UpdateContainerRequest` with container name, target image, and optional digest.
+2. Agent inspects the running container to capture its full configuration.
+3. Agent pulls the target image.
+4. Agent stops, removes, and recreates the container with the new image (preserving env vars, volumes, ports, networks).
+5. Agent starts the new container.
+6. Agent pushes a fresh container list followed by the `UpdateResult`.
 
 ---
 
 ## Autonomous Mode
 
-If the agent loses connectivity for longer than `SENTINEL_GRACE_PERIOD_OFFLINE` (default `30m`), it enters **autonomous mode**:
+If the agent loses connectivity for longer than `SENTINEL_GRACE_PERIOD_OFFLINE` (default `30m`), it enters autonomous mode:
 
-- Monitors containers locally using its own copy of the policy.
-- Applies auto-policy updates independently.
-- Journals all actions for replay once the server connection is restored.
-- Reconnects automatically when the server is reachable again.
+- **Monitors** containers locally using its cached copy of the server's policies and settings.
+- **Does not** attempt container updates (registry checks require the server).
+- **Journals** all observed state changes to a JSON file on disk.
+- **Reconnects** automatically when the server is reachable again, using exponential backoff (1s, 2s, 4s, ... capped at 30s).
+
+On reconnection:
+
+1. Agent sends its full state report.
+2. Agent replays the offline journal to the server via the `OfflineJournal` message.
+3. Agent clears the local journal.
+4. Normal heartbeat/command loop resumes.
+
+### Policy Cache
+
+The agent caches policies and settings pushed by the server via `PolicySync` and `SettingsSync` messages. The cache is persisted to `policy_cache.json` in the agent's data directory so it survives agent restarts.
+
+Policy resolution order (highest priority first):
+
+1. Container labels (`sentinel.policy`)
+2. Server-pushed per-container overrides
+3. Server-pushed default policy
+4. Hardcoded fallback: `manual`
+
+---
+
+## Agent Auto-Update
+
+The server automatically updates agents running a different version. On each poll cycle, it compares its own version against the version reported in each agent's heartbeat. If they differ, the server:
+
+1. Finds the container with `sentinel.self=true` label on the agent host.
+2. Sends an `UpdateContainerRequest` with the server's version tag.
+3. The agent pulls the new image, recreates its own container, and the new process reconnects.
+
+Dev builds (version `dev` or empty) are skipped.
+
+---
+
+## Network Requirements
+
+| Direction | Port | Protocol | Purpose |
+|-----------|------|----------|---------|
+| Agent to Server | 9443 (configurable) | TCP/TLS 1.3 | gRPC cluster communication |
+| Server to Agent | None | | Server does not initiate connections; agents connect outbound |
+
+The gRPC connection is persistent (long-lived bidirectional stream). Agents reconnect automatically on any interruption. Firewalls must allow agents to reach the server on `SENTINEL_CLUSTER_PORT`.
+
+---
+
+## Cluster Settings in the Web UI
+
+The Cluster page in the web UI provides:
+
+- **Host list** with connection status, last seen time, agent version, and container counts.
+- **Generate Enrollment Token** button for adding new agents.
+- **Per-host actions**: pause, remove, revoke.
+- **Host grouping** in the dashboard, with containers visually grouped by their host.
+- **Connection status indicators**: connected (green), disconnected with timestamp and disconnect reason (network, cert, server).
+
+---
+
+## Supported Agent Features
+
+Agents advertise their capabilities during heartbeat. Current feature set:
+
+| Feature | Description |
+|---------|-------------|
+| `update` | Container update lifecycle (pull, stop, recreate, start) |
+| `hooks` | Execute commands inside containers |
+| `pull` | Pre-pull images |
+| `list` | List containers |
+| `logs` | Fetch container logs |
 
 ---
 
 ## Environment Variables
 
-| Variable                        | Default         | Description                                   |
-|---------------------------------|-----------------|-----------------------------------------------|
-| `SENTINEL_CLUSTER`              | `false`         | Enable cluster mode (server)                  |
-| `SENTINEL_CLUSTER_PORT`         | `9443`          | gRPC listen port                              |
-| `SENTINEL_CLUSTER_DIR`          | `/data/cluster` | Certificate and state storage path            |
-| `SENTINEL_MODE`                 | (auto)          | `server` or `agent`                           |
-| `SENTINEL_SERVER_ADDR`          | -               | Server `host:port` for agents                 |
-| `SENTINEL_ENROLL_TOKEN`         | -               | One-time enrollment token                     |
-| `SENTINEL_HOST_NAME`            | -               | Agent display name in the dashboard           |
-| `SENTINEL_GRACE_PERIOD_OFFLINE` | `30m`           | Time offline before autonomous mode activates |
+### Server
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `SENTINEL_CLUSTER` | `false` | Enable the gRPC cluster listener |
+| `SENTINEL_CLUSTER_PORT` | `9443` | gRPC listen port |
+| `SENTINEL_CLUSTER_DIR` | `/data/cluster` | CA, certificates, and HMAC key storage |
+
+### Agent
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `SENTINEL_MODE` | (auto) | Set to `agent` for agent-only mode |
+| `SENTINEL_SERVER_ADDR` | | Server `host:port` for gRPC connection |
+| `SENTINEL_ENROLL_TOKEN` | | One-time enrollment token (consumed on first start) |
+| `SENTINEL_HOST_NAME` | | Human-readable agent name displayed in the dashboard |
+| `SENTINEL_GRACE_PERIOD_OFFLINE` | `30m` | Time offline before autonomous mode activates |
+| `SENTINEL_CLUSTER_DIR` | `/data/cluster` | Local certificate and state storage |
+
+---
+
+## Troubleshooting
+
+### Agent cannot connect
+
+| Symptom | Cause | Fix |
+|---------|-------|-----|
+| `connection refused` | Server not listening or wrong port | Verify `SENTINEL_CLUSTER=true` on server; check `SENTINEL_CLUSTER_PORT` matches |
+| `certificate has been revoked` | Agent cert was revoked via the UI | Re-enroll with a new token |
+| `host not registered` | Agent's host ID not in server registry (data loss or manual deletion) | Re-enroll with a new token and fresh data volume |
+| `transport is closing` / repeated reconnects | Network instability | Check firewalls, MTU, and connectivity between agent and server |
+| `TLS handshake failure` | Clock skew or expired certificate | Verify system clocks are synchronised (NTP); check cert validity dates |
+
+### Agent shows as disconnected
+
+The server marks an agent as disconnected when its gRPC stream ends. Disconnect reasons are classified:
+
+| Category | Meaning |
+|----------|---------|
+| `network` | Connection lost (EOF, timeout, reset, transport closed) |
+| `cert` | Permission denied or host not registered (certificate issue) |
+| `server` | Stream cancelled by server (e.g. host revoked or replaced) |
+
+### Stale agent stream
+
+If an agent reconnects while the server still has an old stream open (e.g. after a network partition), the server automatically cancels the old stream and registers the new one. A `"replaced stale stream"` log entry is emitted.
+
+### Enrollment token issues
+
+| Problem | Fix |
+|---------|-----|
+| Token expired | Generate a new token from the Cluster page |
+| Token already used | Each token is single-use; generate a new one |
+| Token too short | Tokens are 64 hex characters; verify the full token was copied |
+
+### Agent version mismatch
+
+If the server and agent are running different versions, the server automatically triggers an update. Check server logs for `"agent version mismatch"` entries. The agent container must have the `sentinel.self=true` label for auto-update to locate it.

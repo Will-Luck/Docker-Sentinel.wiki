@@ -1,102 +1,106 @@
 # Docker Labels
 
-Sentinel reads and writes Docker labels to configure per-container behaviour. Labels are set at container creation time and are the primary source of truth for update policy.
+Sentinel reads Docker labels prefixed with `sentinel.` to configure per-container behaviour. Labels are set at container creation time and take effect on the next scan.
 
 ---
 
-## Sentinel Labels
+## Label Reference
 
-| Label | Values | Default | Purpose |
+| Label | Values | Default | Description |
 | --- | --- | --- | --- |
-| `sentinel.policy` | `auto`, `manual`, `pinned` | `manual` | Container update policy |
-| `sentinel.self` | `true` | _(absent)_ | Marks the Sentinel container itself — prevents self-update |
-| `sentinel.maintenance` | `true` | _(absent)_ | Set during updates; read by Docker-Guardian to skip the container |
-| `sentinel.helper` | `true` | _(absent)_ | Marks ephemeral helper containers during self-update |
-| `sentinel.depends-on` | comma-separated names | _(absent)_ | Container dependencies for ordered updates |
-| `sentinel.grace-period` | duration (e.g. `60s`, `5m`) | global setting | Per-container grace period override (max 1 hour) |
-| `sentinel.semver-constraint` | semver range (e.g. `^2.0.0`) | _(absent)_ | Restrict tag discovery to a semver range |
-| `sentinel.semver` | `minor`, `patch` | _(absent)_ | Restrict updates to minor-only or patch-only |
-| `sentinel.cron` | cron expression | _(absent)_ | Per-container update schedule |
-| `sentinel.update-delay` | duration (e.g. `3d`, `72h`) | _(absent)_ | Minimum image age before updating |
-| `sentinel.include` | regex pattern | _(absent)_ | Only update to tags matching this pattern |
-| `sentinel.exclude` | regex pattern | _(absent)_ | Skip tags matching this pattern |
-| `sentinel.pull-only` | `true` | _(absent)_ | Pull new images without restarting the container |
-| `sentinel.backup` | `true` | _(absent)_ | Retag the old image before updating |
-| `sentinel.hook.pre-update` | shell command | _(absent)_ | Command run inside the container before update |
-| `sentinel.hook.post-update` | shell command | _(absent)_ | Command run inside the new container after update |
-| `sentinel.hook.timeout` | integer (seconds) | `30` | Timeout for hook commands |
-
----
-
-## Standard Labels Read by Sentinel
-
-| Label | Purpose |
-| --- | --- |
-| `com.docker.compose.project` | Groups containers into stacks on the dashboard |
-| `com.docker.swarm.task` | Filters Swarm task containers from the standalone container list |
-| `org.opencontainers.image.version` | Resolves the actual version behind mutable tags like `:latest` |
+| `sentinel.policy` | `auto`, `manual`, `pinned` | Value of `SENTINEL_DEFAULT_POLICY` (default: `manual`) | Update policy for this container |
+| `sentinel.self` | `true` | _(absent)_ | Marks the Sentinel container itself. Updates are always queued, never auto-applied. Required for self-update via the dashboard |
+| `sentinel.maintenance` | `true` | _(absent)_ | Set automatically during updates; removed when complete. Docker-Guardian reads this to skip containers mid-update. Do not set manually |
+| `sentinel.helper` | `true` | _(absent)_ | Set on the ephemeral helper container during self-update. Managed automatically |
+| `sentinel.schedule` | Cron expression (5-field) | _(absent)_ | Per-container scan schedule. Container is only checked when the cron fires. Standard format: `min hour dom month dow` |
+| `sentinel.delay` | Duration (`1h`, `30m`, `7d`) | `0` (immediate) | Minimum time an update must be known before it is auto-applied. Prevents reacting to images that are republished or yanked shortly after release |
+| `sentinel.grace-period` | Duration (`10s`, `5m`) | Global `SENTINEL_GRACE_PERIOD` (default: `10s`) | How long to wait after starting the new container before validating it. Capped at 1 hour |
+| `sentinel.pull-only` | `true` | `false` | Pull the new image but do not restart the container. Useful for pre-staging images |
+| `sentinel.remove-volumes` | `true` | `false` | Remove anonymous volumes when replacing the container during an update |
+| `sentinel.notify-snooze` | Duration (`6h`, `1d`) | `0` (no snooze) | After sending a notification for this container, suppress repeat notifications for this duration. Resets when the remote digest changes |
+| `sentinel.semver` | `patch`, `minor`, `major`, `all` | _(inferred from tag)_ | Controls version scope for semver-tagged images. `patch` = same major.minor only. `minor` = same major only. `major`/`all` = any newer version |
+| `sentinel.include-tags` | Regex | _(absent)_ | Only consider tags matching this regex when checking for updates |
+| `sentinel.exclude-tags` | Regex | _(absent)_ | Ignore tags matching this regex when checking for updates |
+| `sentinel.depends-on` | Comma-separated names | _(absent)_ | Containers that this one depends on. When a dependency is updated, this container is restarted. Requires `SENTINEL_DEPENDENCY_AWARE=true` |
+| `sentinel.hook.pre-update` | Shell command | _(absent)_ | Command executed inside the old container before the update starts. Requires `SENTINEL_HOOKS=true` |
+| `sentinel.hook.post-update` | Shell command | _(absent)_ | Command executed inside the new container after the update succeeds. Requires `SENTINEL_HOOKS=true` |
+| `sentinel.hook.timeout` | Integer (seconds) | `30` | Timeout for hook commands. Applies to both pre-update and post-update hooks on this container |
 
 ---
 
 ## Policy Details
 
-| Value | Behaviour |
+| Policy | Behaviour |
 | --- | --- |
-| `auto` | Updates applied immediately when a new image is detected |
-| `manual` | Updates queued for approval in the dashboard |
-| `pinned` | Container is never checked or updated |
+| `auto` | Updates applied automatically when detected (subject to delay, maintenance window, and grace period) |
+| `manual` | Updates detected and queued; must be approved via the dashboard or API |
+| `pinned` | Container is skipped entirely during scans. No registry checks, no notifications |
 
-The default for unlabelled containers is controlled by `SENTINEL_DEFAULT_POLICY` (default: `manual`).
+### Policy Resolution Order
 
----
+Sentinel resolves the effective policy using this precedence:
 
-## Notes on Specific Labels
-
-### `sentinel.maintenance`
-
-Managed automatically by Sentinel — do not set it manually. Applied before a container is stopped for update and removed after the update completes or after rollback. [Docker-Guardian](https://github.com/Will-Luck/Docker-Guardian) reads this label to avoid restarting containers mid-update.
-
-### `sentinel.self`
-
-Must be present on the Sentinel container itself when self-update via the dashboard is in use. Without it, Sentinel treats its own container as a normal update target and applies the configured policy.
-
-### `sentinel.hook.pre-update`
-
-A pre-update hook exiting with code `75` signals Sentinel to skip the update for that container without treating it as an error. Any other non-zero exit code aborts the update. Hooks require `SENTINEL_HOOKS=true`.
-
-If `SENTINEL_HOOKS_WRITE_LABELS=true`, hook configuration stored in the database is written back to the container labels when recreating it, so hooks survive updates without re-specifying them.
+1. **Database override** (set via dashboard or API, persisted in BoltDB)
+2. **Docker label** (`sentinel.policy`)
+3. **Latest-tag auto-update** (if `SENTINEL_LATEST_AUTO_UPDATE=true` and tag is `:latest`)
+4. **Global default** (`SENTINEL_DEFAULT_POLICY`, default `manual`)
 
 ---
 
-## Notes on New Labels
+## Semver Scope
 
-### `sentinel.grace-period`
+When a container uses a semver-tagged image (e.g. `nginx:1.25.3`), Sentinel can detect newer versions by listing tags from the registry.
 
-Overrides the global `SENTINEL_GRACE_PERIOD` setting for a single container. Accepts Go duration strings (e.g. `60s`, `5m`). Maximum allowed value is 1 hour.
+| Scope | Behaviour | Example: current `1.25.3` |
+| --- | --- | --- |
+| `patch` | Same major.minor only | Accepts `1.25.4`, rejects `1.26.0` |
+| `minor` | Same major only | Accepts `1.26.0`, rejects `2.0.0` |
+| `major` / `all` | Any newer version | Accepts `2.0.0` |
+| _(default)_ | Inferred from tag precision | `1.25.3` infers patch-level; `1.25` infers minor-level |
 
-### `sentinel.semver-constraint` and `sentinel.semver`
+---
 
-Two ways to restrict which tags Sentinel considers for updates:
+## Tag Filtering
 
-- `sentinel.semver-constraint=^2.0.0` — allows any `2.x.x` but blocks `3.0.0+`
-- `sentinel.semver=minor` — allows patch and minor bumps within the current major version
-- `sentinel.semver=patch` — allows only patch bumps within the current minor version
+`sentinel.include-tags` and `sentinel.exclude-tags` accept Go regular expressions applied to tag names. When both are set, include is applied first, then exclude removes matches.
 
-### `sentinel.update-delay`
+Example: only accept stable releases, skip release candidates:
 
-Prevents day-zero updates by requiring the new image to be at least the specified age. Useful for waiting until others have tested a new release.
+```
+sentinel.include-tags: "^v?[0-9]+\\.[0-9]+\\.[0-9]+$"
+sentinel.exclude-tags: "rc|beta|alpha"
+```
 
-### `sentinel.include` and `sentinel.exclude`
+---
 
-Regex patterns matched against tag names. `sentinel.include` acts as an allowlist (only matching tags are considered). `sentinel.exclude` acts as a blocklist (matching tags are skipped). Both can be used together — include is evaluated first.
+## Duration Format
 
-### `sentinel.pull-only`
+Labels that accept durations (`sentinel.delay`, `sentinel.grace-period`, `sentinel.notify-snooze`) support:
 
-When set, Sentinel pulls new images but does not restart the container. Useful for pre-staging images during a maintenance window.
+| Suffix | Meaning | Example |
+| --- | --- | --- |
+| `s` | Seconds | `30s` |
+| `m` | Minutes | `15m` |
+| `h` | Hours | `6h` |
+| `d` | Days (24h) | `7d` |
 
-### `sentinel.backup`
+Standard Go duration strings are accepted (e.g. `1h30m`). The `d` suffix is a Sentinel extension.
 
-Tags the current image with a backup label before pulling the new one. Backup images are cleaned up after the configurable expiry period.
+---
+
+## Standard Labels Read by Sentinel
+
+Sentinel also reads these non-Sentinel labels:
+
+| Label | Purpose |
+| --- | --- |
+| `com.docker.compose.project` | Groups containers into stacks on the dashboard |
+| `com.docker.compose.project.working_dir` | Used for compose file sync (when enabled) |
+| `com.docker.compose.project.config_files` | Path to compose file for image tag sync |
+| `com.docker.compose.service` | Service name within a compose project |
+| `com.docker.compose.depends_on` | Compose dependency chain, read alongside `sentinel.depends-on` |
+| `com.docker.swarm.task` | Filters Swarm task containers (updates handled at the service level instead) |
+| `org.opencontainers.image.version` | Resolves the version behind mutable tags like `:latest` |
 
 ---
 
@@ -104,30 +108,80 @@ Tags the current image with a backup label before pulling the new one. Backup im
 
 ```yaml
 services:
-  myapp:
-    image: myimage:latest
+  webapp:
+    image: ghcr.io/myorg/webapp:1.5.0
     labels:
       sentinel.policy: "auto"
-      sentinel.grace-period: "60s"
       sentinel.semver: "minor"
-      sentinel.update-delay: "3d"
+      sentinel.delay: "2h"
+      sentinel.grace-period: "30s"
+      sentinel.exclude-tags: "rc|beta"
       sentinel.hook.pre-update: "nginx -t"
-      sentinel.hook.post-update: "nginx -s reload"
+      sentinel.hook.post-update: "curl -sf http://localhost/health"
       sentinel.hook.timeout: "60"
-      sentinel.depends-on: "db,redis"
+      sentinel.depends-on: "db,cache"
 
   db:
     image: postgres:16
     labels:
       sentinel.policy: "manual"
-      sentinel.semver-constraint: "^16.0.0"
-      sentinel.hook.pre-update: "pg_dump -U postgres mydb > /backup/pre-update.sql"
+      sentinel.semver: "patch"
+      sentinel.hook.pre-update: "pg_dump -U postgres mydb > /backups/pre-update.sql"
       sentinel.hook.timeout: "120"
-      sentinel.backup: "true"
+      sentinel.notify-snooze: "1d"
 
-  redis:
+  cache:
     image: redis:7
     labels:
       sentinel.policy: "auto"
-      sentinel.exclude: ".*-rc.*"
+      sentinel.remove-volumes: "true"
+
+  monitoring:
+    image: grafana/grafana:latest
+    labels:
+      sentinel.policy: "auto"
+      sentinel.pull-only: "true"
+      sentinel.schedule: "0 3 * * *"
+
+  legacy:
+    image: myorg/legacy-app:2.1.0
+    labels:
+      sentinel.policy: "pinned"
+
+  sentinel:
+    image: ghcr.io/will-luck/docker-sentinel:latest
+    labels:
+      sentinel.self: "true"
+      sentinel.policy: "manual"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - sentinel-data:/data
+```
+
+---
+
+## Docker Run Example
+
+```bash
+docker run -d \
+  --name webapp \
+  --label sentinel.policy=auto \
+  --label sentinel.semver=minor \
+  --label sentinel.delay=2h \
+  --label sentinel.grace-period=30s \
+  --label "sentinel.hook.pre-update=nginx -t" \
+  --label sentinel.hook.timeout=60 \
+  --label sentinel.depends-on=db,cache \
+  ghcr.io/myorg/webapp:1.5.0
+```
+
+```bash
+docker run -d \
+  --name sentinel \
+  --label sentinel.self=true \
+  --label sentinel.policy=manual \
+  -v /var/run/docker.sock:/var/run/docker.sock:ro \
+  -v sentinel-data:/data \
+  -p 8080:8080 \
+  ghcr.io/will-luck/docker-sentinel:latest
 ```

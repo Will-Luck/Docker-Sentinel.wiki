@@ -13,7 +13,7 @@ docker run -d --name sentinel ... -v sentinel-data:/data ...
 
 On startup, Sentinel automatically migrates the BoltDB schema to the current version.
 
-Alternatively, use the **Self-Update** button on **Settings > About** — Sentinel pulls the new image and recreates itself via an ephemeral helper container.
+Alternatively, use the **Self-Update** button on **Settings > About**. Sentinel pulls the new image and recreates itself via an ephemeral helper container.
 
 ---
 
@@ -23,7 +23,7 @@ All state lives in the `/data` volume.
 
 | Path                  | Contents                                        |
 | --------------------- | ----------------------------------------------- |
-| `/data/sentinel.db`   | BoltDB — containers, policies, hooks, settings  |
+| `/data/sentinel.db`   | BoltDB (containers, policies, hooks, settings)   |
 | `/data/cluster/`      | mTLS certificates (server CA, agent certs)      |
 
 Always use a named volume (`-v sentinel-data:/data`). Back up before a major upgrade:
@@ -36,12 +36,61 @@ docker cp sentinel:/data/sentinel.db ./sentinel-backup.db
 
 ## Version History
 
+### 2.8.0
+
+- Removed the Actions column from the dashboard table
+- Status badges are now clickable: Update, Start, Stop actions inline
+- Column widths rebalanced for better Image and Ports display
+- Policy and Status columns centred for consistency
+
+### 2.6.0
+
+- Version scope setting (relaxed/strict) for update filtering
+- Per-row removal in bulk queue actions without page reload
+
+### 2.5.1
+
+- Fix multi-arch digest mismatch causing no-op updates
+- Agent auto-update setting for remote Sentinel agents
+- Remote containers included in dependency graph
+- GHCR switch available for remote containers
+- Hook and notification storage scoped by host for remote containers
+
+### 2.5.0
+
+- Images page with manage mode and unused image cleanup
+- Local container updates now pull the target version correctly
+- SSE auto-refresh for remote container updates
+
+### 2.4.0
+
+- Version constraint by tag precision scope (major, minor, patch)
+
+### 2.3.5
+
+- Fall back to registry digest for swarm services without pinned digest
+
+### 2.3.4
+
+- Queue accordion, account nav, self badge, logs overflow fixes
+- Cluster policy overrides, dashboard counts, digest-only display fixes
+- Cluster remote container actions and navigation fixes
+
+### 2.3.3
+
+- Surface skipped containers in history and scan toast
+
+### 2.3.2
+
+- Default to manual updates for safety
+- Registry test button no longer wipes unsaved credentials
+- Update-to-version for containers and self-update
+
 ### 2.3.1
 
 - Light theme and auto (system preference) mode
 - Scan gate: initial scan deferred until dashboard loads after fresh setup
 - Login page CSS moved to shared stylesheet with theme support
-- Constellation background pattern on login page
 
 ### 2.3.0
 
@@ -89,7 +138,7 @@ docker cp sentinel:/data/sentinel.db ./sentinel-backup.db
 
 1. Upgrade the **server** first.
 2. Upgrade each **agent** in turn.
-3. Agents reconnect automatically after restart — no re-enrolment required.
+3. Agents reconnect automatically after restart. No re-enrolment required.
 4. mTLS certificates are preserved in the agent volume.
 
 ---

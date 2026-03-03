@@ -1,12 +1,14 @@
 # Authentication and Security
 
-![Login](images/01-login.png)
+![Login](images/login.png)
 
 ---
 
 ## First-Run Setup
 
-On first start, Sentinel opens a 5-minute setup window during which `/setup` is accessible without authentication. Once the wizard completes (or the window expires) the endpoint is permanently disabled.
+On first start with no existing users, Sentinel displays a setup wizard at `/setup`. The wizard creates the initial admin account and marks setup as complete. Once complete, the `/setup` endpoint is permanently disabled.
+
+If the container is started with `SENTINEL_AUTH_ENABLED=false`, all requests are treated as an authenticated admin with full permissions. This is intended for local/development use only.
 
 ---
 
@@ -14,35 +16,74 @@ On first start, Sentinel opens a 5-minute setup window during which `/setup` is 
 
 | Property | Detail |
 |----------|--------|
-| Hashing | bcrypt |
+| Hashing | bcrypt (cost 12) |
 | Minimum length | 8 characters |
-| Complexity | Must contain at least one letter and one digit |
+| Maximum length | 72 bytes (bcrypt limit, enforced explicitly) |
+| Complexity | At least one letter and one digit |
 | Username | Case-sensitive |
-| Rate limit | 5 failed attempts per IP in 5 minutes |
-| Account lockout | After 10 failures — locked for 30 minutes |
+| Rate limit | 5 failed attempts per IP in a 5-minute window |
+| Account lockout | 10 consecutive failures locks the account for 30 minutes |
 
-Passwords are never stored in plaintext.
+Passwords are stored as bcrypt hashes. The 72-byte limit is enforced before hashing to prevent bcrypt's silent truncation.
 
 Login routes:
 
-| Method  | Path     | Purpose            |
-|---------|----------|--------------------|
-| `GET`   | `/login` | Render login page  |
-| `POST`  | `/login` | Submit credentials |
+| Method | Path | Purpose |
+|--------|------|---------|
+| `GET` | `/login` | Render login page |
+| `POST` | `/login` | Submit credentials |
+| `POST` | `/api/auth/logout` | End session |
+
+---
+
+## Two-Factor Authentication (TOTP)
+
+Time-based one-time passwords using the standard TOTP algorithm (RFC 6238). Compatible with any TOTP app (Google Authenticator, Authy, 1Password, etc.).
+
+### Setup Flow
+
+1. Navigate to **Settings > Security** and click **Enable 2FA**.
+2. Sentinel generates a secret and displays a QR code.
+3. Scan the QR code with your authenticator app.
+4. Enter a valid 6-digit code to confirm. 2FA is not active until this step completes.
+5. Save the 8 recovery codes shown. Each code is single-use. Recovery codes are stored as SHA-256 hashes.
+
+### Login with 2FA
+
+When TOTP is enabled, the login flow becomes two-step:
+
+1. Submit username and password. On success, the server returns a pending TOTP token (valid for 5 minutes).
+2. Submit the 6-digit TOTP code (or a recovery code) with the pending token. On success, a session is created.
+
+Recovery codes are consumed on use. If all recovery codes are exhausted, an admin can disable 2FA on the account.
+
+### Disabling 2FA
+
+Requires the account password for confirmation. Clears the TOTP secret and all recovery codes.
+
+| Setting | Value |
+|---------|-------|
+| Issuer | `Docker-Sentinel` |
+| Algorithm | SHA-1 (standard TOTP) |
+| Digits | 6 |
+| Period | 30 seconds |
+| Recovery codes | 8, single-use, SHA-256 hashed |
 
 ---
 
 ## WebAuthn / Passkeys
 
-FIDO2 passwordless authentication via hardware keys, biometrics, or platform authenticators. Opt-in — requires environment variables before use.
+FIDO2 passwordless authentication via hardware keys, biometrics, or platform authenticators. Opt-in, requires environment variables before use.
 
 | Variable | Purpose | Example |
 |----------|---------|---------|
-| `SENTINEL_WEBAUTHN_RPID` | Relying Party ID — must match the host serving the UI | `sentinel.example.com` |
+| `SENTINEL_WEBAUTHN_RPID` | Relying Party ID, must match the host serving the UI | `sentinel.example.com` |
 | `SENTINEL_WEBAUTHN_ORIGINS` | Comma-separated allowed origins | `https://sentinel.example.com` |
 | `SENTINEL_WEBAUTHN_DISPLAY_NAME` | Human-readable site name shown in authenticator prompts | `Docker Sentinel` |
 
-When at least one passkey is registered, a **Use passkey** option appears on the login page. Multiple passkeys can be registered per account. Manage them under Settings > Security.
+When at least one passkey is registered, a **Use passkey** option appears on the login page. Multiple passkeys can be registered per account. Manage them under **Settings > Security**.
+
+WebAuthn ceremonies (registration and assertion) have a 60-second TTL. If the user does not complete the ceremony within that window, it expires and must be restarted.
 
 The availability endpoint (`GET /api/auth/passkeys/available`) is public and returns `{"available": true}` when passkeys are configured server-side.
 
@@ -50,45 +91,74 @@ The availability endpoint (`GET /api/auth/passkeys/available`) is public and ret
 
 ---
 
-## OIDC / Single Sign-On
+## OIDC / SSO
 
-Login via OpenID Connect providers such as Authelia, Authentik, Keycloak, and others.
+OpenID Connect integration for single sign-on with external identity providers (Keycloak, Authentik, Authelia, Google, etc.).
 
-| Variable | Purpose | Example |
-|----------|---------|---------|
-| `SENTINEL_OIDC_PROVIDER` | Provider URL (issuer) | `https://auth.example.com` |
-| `SENTINEL_OIDC_CLIENT_ID` | OAuth2 client ID | `sentinel` |
-| `SENTINEL_OIDC_CLIENT_SECRET` | OAuth2 client secret | _(from provider)_ |
-| `SENTINEL_OIDC_REDIRECT_URL` | Redirect URI after login | `https://sentinel.example.com/api/auth/oidc/callback` |
-| `SENTINEL_OIDC_AUTO_CREATE` | Auto-create user accounts on first login | `true` |
-| `SENTINEL_OIDC_DEFAULT_ROLE` | Role assigned to auto-created users | `viewer` |
+OIDC is configured from the web UI at **Settings > Security > OIDC**, or via the API.
 
-When configured, a **Sign in with SSO** button appears on the login page. Users authenticated via OIDC receive a standard Sentinel session.
+| Setting | Description |
+|---------|-------------|
+| Issuer URL | OIDC discovery endpoint (e.g. `https://auth.example.com/realms/main`) |
+| Client ID | OAuth2 client identifier |
+| Client Secret | OAuth2 client secret |
+| Redirect URL | Callback URL, typically `https://sentinel.example.com/api/auth/oidc/callback` |
+| Auto-create users | Create local accounts from OIDC claims on first login |
+| Default role | Role assigned to auto-created users (`admin`, `operator`, or `viewer`) |
 
-![Security Settings](images/10-settings-security.png)
+### Login Flow
+
+1. User clicks **Sign in with SSO** on the login page.
+2. Browser redirects to the identity provider's authorization endpoint.
+3. After authentication, the provider redirects back with an authorization code.
+4. Sentinel exchanges the code for an ID token and extracts claims (`preferred_username`, `email`, `name`).
+5. If the username matches an existing local account, a session is created.
+6. If no match exists and auto-create is enabled, a new user is created with the configured default role.
+
+OIDC users are assigned a random password (they authenticate via the identity provider, not via the Sentinel login form).
+
+### Requested Scopes
+
+`openid`, `profile`, `email`
+
+### API Endpoints
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| `GET` | `/api/auth/oidc/available` | Check if OIDC is configured (public) |
+| `GET` | `/api/auth/oidc/login` | Initiate OIDC flow (redirects to IdP) |
+| `GET` | `/api/auth/oidc/callback` | Handle IdP redirect |
+| `GET` | `/api/settings/oidc` | Read OIDC settings (admin) |
+| `POST` | `/api/settings/oidc` | Save OIDC settings (admin) |
 
 ---
 
-## TOTP / Two-Factor Authentication
+## RBAC
 
-Time-based one-time passwords as a second authentication factor.
+Three built-in roles with ten granular permissions. Roles are assigned per user at creation or via **Settings > Users**.
 
-| Property | Detail |
-|----------|--------|
-| Algorithm | SHA-1 (RFC 6238 standard) |
-| Period | 30 seconds |
-| Digits | 6 |
-| Recovery codes | 8 single-use codes generated at enrolment |
+### Roles
 
-### Enabling 2FA
+| Role | Description |
+|------|-------------|
+| Admin | Full access to all features including user management and settings |
+| Operator | Container operations (view, update, approve, rollback, manage) and read-only settings |
+| Viewer | Read-only access to containers, settings, logs, and history |
 
-1. Go to **My Account > Two-Factor Authentication**.
-2. Click **Enable 2FA**.
-3. Scan the QR code with an authenticator app (Google Authenticator, Authy, etc.).
-4. Enter the 6-digit code to confirm.
-5. Save the recovery codes in a secure location.
+### Permission Matrix
 
-After enabling, login requires both password and TOTP code. Recovery codes can be used if the authenticator is unavailable.
+| Permission | Admin | Operator | Viewer | Description |
+|------------|:-----:|:--------:|:------:|-------------|
+| `containers.view` | Yes | Yes | Yes | Read container list, detail, queue, stats, SSE stream |
+| `containers.update` | Yes | Yes | | Trigger scans, pull updates, switch registry source |
+| `containers.approve` | Yes | Yes | | Approve, reject, or ignore pending updates |
+| `containers.rollback` | Yes | Yes | | Roll back containers or services |
+| `containers.manage` | Yes | Yes | | Start, stop, restart, set per-container policy |
+| `settings.view` | Yes | Yes | Yes | Read all settings, hooks, dependencies, cluster info |
+| `settings.modify` | Yes | | | Write settings, manage notifications/registries/cluster |
+| `users.manage` | Yes | | | Create, delete, and configure user accounts |
+| `logs.view` | Yes | Yes | Yes | Read activity logs |
+| `history.view` | Yes | Yes | Yes | Read update history |
 
 ---
 
@@ -105,67 +175,74 @@ After enabling, login requires both password and TOTP code. Recovery codes can b
 | Cookie flags | HttpOnly, SameSite=Lax |
 | Secure flag | Set when `SENTINEL_COOKIE_SECURE=true` |
 
-Sessions are listed and revocable individually or in bulk from the Account page or via the API.
+Sessions are listed and individually revocable from the Account page or via the API. Expired sessions are cleaned up periodically.
+
+Session rotation: each successful login creates a new session token. Old sessions are not reused.
 
 ---
 
 ## API Tokens
 
-Long-lived tokens for automation and scripting.
+Long-lived bearer tokens for automation and scripting.
 
 | Property | Detail |
 |----------|--------|
-| Format | `stk_` prefix + base64url-encoded random bytes |
+| Format | `stk_` prefix + base64url-encoded 32 random bytes |
 | Storage | SHA-256 hash only; plaintext shown once at creation |
 | Transport | `Authorization: Bearer stk_...` header |
-| CSRF | Exempt |
-| Scope | Supports expiry and permission scoping |
+| CSRF | Exempt (not cookie-based) |
+| Scope | Supports optional expiry and permission scoping |
+| Last used | Tracked automatically on each request |
 
-Tokens with no expiry remain valid until deleted. Remove unused tokens from Settings > Security.
+### Permission Scoping
+
+API tokens can be restricted to a subset of the creating user's permissions. The effective permissions are the intersection of the user's role permissions and the token's declared scope. Tokens with no explicit scope inherit all permissions from the user's role.
+
+### Example
+
+```bash
+# List containers using an API token
+curl -H "Authorization: Bearer stk_abc123..." \
+  https://sentinel.example.com/api/containers
+```
+
+Tokens with no expiry remain valid until deleted. Manage tokens from **Settings > Security** or via the API.
 
 ---
 
 ## CSRF Protection
 
-Sentinel uses the double-submit cookie pattern.
+Sentinel uses the double-submit cookie pattern for cross-site request forgery protection.
 
 | Component | Detail |
 |-----------|--------|
 | Cookie name | `sentinel_csrf` |
-| Cookie flags | Not HttpOnly — JavaScript must read it |
+| Cookie flags | Not HttpOnly (JavaScript must read it), SameSite=Lax |
 | Header | `X-CSRF-Token` |
-| Form field | `csrf_token` (alternative to header) |
+| Form field | `csrf_token` (fallback for HTML form submissions) |
 | Applies to | POST, PUT, DELETE, PATCH requests with session cookies |
-| Exempt | Bearer token requests |
+| Exempt | Bearer token requests, requests when auth is disabled |
+| Comparison | Constant-time (`crypto/subtle`) |
 
-On each mutating request the server compares the `sentinel_csrf` cookie value against the header or form field. A mismatch returns 403.
+On each mutating request, the server compares the `sentinel_csrf` cookie value against the `X-CSRF-Token` header (or `csrf_token` form field) using constant-time comparison. A mismatch returns HTTP 403.
 
 ---
 
-## RBAC
+## Rate Limiting
 
-Three built-in roles with ten permissions. Roles are assigned per user at creation or via Settings > Users.
+Login attempts are rate-limited per IP address.
 
-| Role | Permissions |
-|------|-------------|
-| Admin | `containers.view`, `containers.update`, `containers.approve`, `containers.rollback`, `containers.manage`, `settings.view`, `settings.modify`, `users.manage`, `logs.view`, `history.view` |
-| Operator | `containers.view`, `containers.update`, `containers.approve`, `containers.rollback`, `containers.manage`, `settings.view`, `logs.view`, `history.view` |
-| Viewer | `containers.view`, `settings.view`, `logs.view`, `history.view` |
+| Parameter | Value |
+|-----------|-------|
+| Window | 5 minutes |
+| Max attempts per window | 5 |
+| Account lockout threshold | 10 consecutive failures |
+| Account lockout duration | 30 minutes |
+| Cleanup interval | 1 hour |
 
-### Permission Reference
+After 5 failed attempts from an IP within a 5-minute window, further attempts are rejected. After 10 consecutive failures on a specific account, that account is locked for 30 minutes regardless of IP.
 
-| Permission | Grants access to |
-|------------|-----------------|
-| `containers.view` | Read container list, detail, queue, stats, SSE stream |
-| `containers.update` | Trigger scans, pull updates, switch registry source |
-| `containers.approve` | Approve, reject, or ignore pending updates |
-| `containers.rollback` | Roll back containers or services |
-| `containers.manage` | Start, stop, restart, set per-container policy |
-| `settings.view` | Read all settings, hooks, dependencies, cluster info |
-| `settings.modify` | Write all settings, manage notifications/registries/cluster |
-| `users.manage` | Create, delete, and configure user accounts |
-| `logs.view` | Read activity logs |
-| `history.view` | Read update history |
+Successful login resets both the IP rate limit counter and the account failure counter.
 
 ---
 
@@ -175,13 +252,13 @@ Three built-in roles with ten permissions. Roles are assigned per user at creati
 |------|---------------|
 | Reverse proxy (recommended) | Run Sentinel on HTTP behind a proxy; no extra config needed |
 | Bring your own certificate | `SENTINEL_TLS_CERT=/path/cert.pem` and `SENTINEL_TLS_KEY=/path/key.pem` |
-| Auto self-signed | `SENTINEL_TLS_AUTO=true` — Sentinel generates and stores a cert on first start |
+| Auto self-signed | `SENTINEL_TLS_AUTO=true`, generates and stores a cert on first start |
 
 When using built-in TLS, also set `SENTINEL_COOKIE_SECURE=true`.
 
 ### Reverse Proxy Examples
 
-**nginx** — with WebSocket and SSE support:
+**nginx** with WebSocket and SSE support:
 
 ```nginx
 location / {
@@ -214,3 +291,20 @@ Caddy handles TLS automatically via Let's Encrypt. No additional Sentinel config
 |--------|----------|----------|--------|---------|
 | `sentinel_session` | Yes | Lax | Configurable (`SENTINEL_COOKIE_SECURE`) | Session authentication |
 | `sentinel_csrf` | No | Lax | Configurable | CSRF double-submit value |
+| `oidc_state` | Yes | Lax | Configurable | OIDC authorization state (temporary) |
+
+---
+
+## Environment Variable Reference
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `SENTINEL_AUTH_ENABLED` | `true` (DB default) | Override auth on/off; `false` grants full admin to all requests |
+| `SENTINEL_SESSION_EXPIRY` | `720h` | Session lifetime |
+| `SENTINEL_COOKIE_SECURE` | `true` | Set Secure flag on cookies |
+| `SENTINEL_TLS_CERT` | | Path to TLS certificate PEM |
+| `SENTINEL_TLS_KEY` | | Path to TLS private key PEM |
+| `SENTINEL_TLS_AUTO` | `false` | Auto-generate self-signed certificate |
+| `SENTINEL_WEBAUTHN_RPID` | | WebAuthn Relying Party ID |
+| `SENTINEL_WEBAUTHN_ORIGINS` | | Comma-separated WebAuthn origins |
+| `SENTINEL_WEBAUTHN_DISPLAY_NAME` | `Docker-Sentinel` | WebAuthn display name |
