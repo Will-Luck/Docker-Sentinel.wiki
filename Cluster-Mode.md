@@ -166,7 +166,7 @@ docker run -d \
 | Minimum TLS version | 1.3 |
 | Server cert key usage | ServerAuth + ClientAuth |
 | Agent cert key usage | ClientAuth only |
-| Server SAN | localhost, 127.0.0.1, ::1, plus all private IPs from host interfaces |
+| Server SAN | localhost, 127.0.0.1, ::1, plus all private IPs from host interfaces, plus any entries from `SENTINEL_CLUSTER_ADVERTISE` |
 | Token signing | HMAC-SHA256 with a random 32-byte key (persisted to `hmac-key.bin`) |
 | Revocation | Certificate serial added to BoltDB CRL; checked at TLS handshake and per-RPC |
 | Certificate renewal | Agent sends a new CSR when cert approaches expiry; server signs and delivers it inline |
@@ -202,6 +202,36 @@ Click **Generate Token** on the Cluster page to produce a one-time enrolment tok
 ![Connectors NPM](images/connectors.png)
 
 ![Connectors Portainer](images/connectors-portainer.png)
+
+### SENTINEL_CLUSTER_ADVERTISE
+
+By default, the server TLS certificate includes `localhost`, `127.0.0.1`, `::1`, and all private IPs detected on host network interfaces. If agents connect via an address that is not in this set (e.g. a Tailscale IP, a DNS name, or a public IP), TLS verification will fail because the server address does not match any certificate SAN.
+
+Set `SENTINEL_CLUSTER_ADVERTISE` to a comma-separated list of additional IPs or hostnames that should be included in the server certificate:
+
+```bash
+-e SENTINEL_CLUSTER_ADVERTISE="100.64.0.5,sentinel.example.com"
+```
+
+The values are parsed at certificate generation time. IP addresses become IP SANs; hostnames become DNS SANs. If the server certificate already exists, changing this variable takes effect on the next certificate renewal or after deleting the existing certificate files from `SENTINEL_CLUSTER_DIR`.
+
+This can also be configured at runtime via **Settings > Cluster** in the web UI (the `advertise_addr` field).
+
+---
+
+### Engine ID Deduplication
+
+When multiple sources monitor the same Docker daemon (e.g. the local socket, a Portainer endpoint, and a cluster agent all pointing at the same host), Sentinel can detect the overlap and automatically prevent duplicate container entries.
+
+Each Docker daemon has a unique Engine ID. Sentinel collects this ID from:
+
+- The local Docker socket on startup (stored as `local_engine_id` in the database).
+- Each cluster agent, which reports its Engine ID during heartbeats (stored in the host registry).
+- Each Portainer endpoint, which exposes the Engine ID via the Portainer API.
+
+When a cluster agent reports its Engine ID, the server compares it against all configured Portainer endpoints. If a Portainer endpoint has the same Engine ID as a connected agent, the endpoint is automatically flagged to prevent scanning the same containers twice. A `source_overlap` event is emitted via SSE to notify the dashboard.
+
+This is fully automatic and requires no configuration. The deduplication check runs whenever an agent reports its Engine ID or a Portainer endpoint is added.
 
 ---
 
@@ -317,6 +347,7 @@ Agents advertise their capabilities during heartbeat. Current feature set:
 | `SENTINEL_CLUSTER` | `false` | Enable the gRPC cluster listener |
 | `SENTINEL_CLUSTER_PORT` | `9443` | gRPC listen port |
 | `SENTINEL_CLUSTER_DIR` | `/data/cluster` | CA, certificates, and HMAC key storage |
+| `SENTINEL_CLUSTER_ADVERTISE` | (empty) | Extra IPs or hostnames added to the server TLS certificate as Subject Alternative Names (comma-separated) |
 
 ### Agent
 
@@ -364,6 +395,25 @@ If an agent reconnects while the server still has an old stream open (e.g. after
 | Token expired | Generate a new token from the Cluster page |
 | Token already used | Each token is single-use; generate a new one |
 | Token too short | Tokens are 64 hex characters; verify the full token was copied |
+
+### CA certificate mismatch
+
+If the server's CA was regenerated (e.g. the cluster data volume was deleted, or the server was migrated to a new host), agents that still have the old CA certificate cached locally will fail to connect. The agent logs this once:
+
+```
+server CA mismatch -- the server's TLS certificate has changed since this agent enrolled
+```
+
+The log entry includes a `fix` field with the resolution steps, and a `data_dir` field showing where the agent stores its certificate data.
+
+**Resolution:**
+
+1. Stop the agent container.
+2. Delete the agent's cluster data directory (default: `/data/cluster` inside the container, or the path set by `SENTINEL_CLUSTER_DIR`).
+3. Generate a new enrolment token on the server via the Cluster page.
+4. Restart the agent with `SENTINEL_ENROLL_TOKEN` set to the new token.
+
+The agent will re-enrol with the server's new CA and receive a fresh certificate. This message is logged once per agent lifecycle to avoid log spam.
 
 ### Agent version mismatch
 

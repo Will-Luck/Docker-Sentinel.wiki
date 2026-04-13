@@ -22,7 +22,7 @@ Supports password and passkey (WebAuthn) authentication.
 
 ![Dashboard](images/dashboard.png)
 
-The main view. Container state updates in real time via Server-Sent Events (SSE). A live scan countdown timer shows time until the next scheduled scan.
+The main view. Container state updates in real time via Server-Sent Events (SSE). A live scan countdown timer shows time until the next scheduled scan. Stopped containers are shown by default; this can be toggled in **Settings > Appearance**.
 
 ### Stat Cards
 
@@ -217,3 +217,12 @@ Portainer and Nginx Proxy Manager integrations. Configure URLs and credentials t
 ![Service Detail](images/service-detail.png)
 
 When Docker Swarm is active, Swarm services appear in a separate section on the dashboard with replica counts and published ports. Click a service name to view its detail page showing task distribution across nodes.
+
+---
+
+## Recent UI Changes (v2.12.x)
+
+- **Stopped containers visible by default.** The dashboard now shows stopped containers alongside running ones. Toggle this in **Settings > Appearance** or via the `SENTINEL_SHOW_STOPPED` environment variable.
+- **Dashboard no longer gets stuck on "Updating".** After approving an update from the queue, the dashboard previously could show a permanent "Updating" badge if the SSE event was missed between page render and connection. The SSE reconnect handler now catches up by refreshing any rows still showing the updating state.
+- **Swarm task row alignment.** Swarm service task rows now use correct `colspan` values, keeping columns aligned with the service header row.
+- **Images page column alignment.** The Images table columns are correctly aligned in both normal and manage mode, with the `colspan` adjusting for the checkbox column.

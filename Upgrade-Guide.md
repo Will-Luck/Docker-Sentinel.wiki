@@ -36,6 +36,26 @@ docker cp sentinel:/data/sentinel.db ./sentinel-backup.db
 
 ## Version History
 
+### 2.12.x
+
+**Breaking change:**
+
+- **Webhook secrets must use the `X-Webhook-Secret` header.** Query-string authentication for the webhook endpoint has been removed because proxies and access logs record URLs verbatim, leaking the secret. Update any external integrations to send the secret in the `X-Webhook-Secret` HTTP header instead.
+
+**New features:**
+
+- Multi-instance Portainer support - configure and monitor multiple Portainer servers simultaneously. Instances can be added, removed, and toggled at runtime via the web UI or API.
+- Engine ID deduplication - Sentinel collects the Docker Engine ID from each source (local socket, cluster agents, Portainer endpoints) and automatically blocks duplicate scanning when two sources point at the same daemon.
+- `SENTINEL_CLUSTER_ADVERTISE` environment variable - add extra IPs or hostnames to the server TLS certificate SANs so agents can connect via Tailscale IPs, DNS names, or other addresses not auto-detected from host interfaces.
+- Stopped containers shown by default on the dashboard (configurable in Settings).
+
+**Bug fixes:**
+
+- Fixed a data race on the Portainer instances slice when concurrent HTTP requests modified the list during a scan. The scan now snapshots the slice under a read lock.
+- Dashboard no longer gets stuck showing "Updating" after approving a queued update. The SSE reconnect handler catches up stale badges.
+- Swarm service task rows now use correct colspan values for proper column alignment.
+- Images page column alignment corrected in both normal and manage mode.
+
 ### 2.8.0
 
 - Removed the Actions column from the dashboard table

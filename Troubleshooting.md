@@ -16,6 +16,9 @@
 | WebAuthn not working                 | Check `SENTINEL_WEBAUTHN_RPID` and `SENTINEL_WEBAUTHN_ORIGINS`       |
 | Dashboard not updating (SSE)         | Set `proxy_buffering off`; raise `proxy_read_timeout` to `86400`     |
 | Container stuck in "updating"        | Restart Sentinel; maintenance labels clear on the next scan          |
+| Dashboard stuck on "Updating" after queue approval | Upgrade to v2.12+; SSE reconnect now catches up stale badges  |
+| Cluster CA mismatch                  | Re-enrol the agent: stop, delete cluster data dir, restart with new token |
+| Portainer duplicate containers       | Engine ID dedup handles this automatically in v2.12+                 |
 | CSRF errors                          | Send `sentinel_csrf` cookie value as `X-CSRF-Token` header           |
 
 ---
@@ -77,6 +80,43 @@ The dashboard **Rate Limits** stat card shows remaining quota. Add Docker Hub cr
 3. Check `SENTINEL_SERVER_ADDR` includes the port (e.g. `192.168.1.10:9443`).
 4. Enrolment tokens are single-use. Generate a new one if the first attempt failed.
 5. Check agent logs for certificate errors.
+
+### Cluster CA certificate mismatch
+
+If the server's CA certificate was regenerated (e.g. the `/data/cluster` volume was deleted, or the server moved to a new host), agents with the old CA cached locally will fail to connect with TLS errors.
+
+The agent logs an actionable error message once:
+
+```
+server CA mismatch -- the server's TLS certificate has changed since this agent enrolled
+  fix="re-enroll this agent: stop it, delete the cluster data directory, and restart with a fresh SENTINEL_ENROLL_TOKEN"
+  data_dir="/data/cluster"
+```
+
+**Resolution:**
+
+1. Stop the agent container.
+2. Delete the cluster data directory inside the agent volume (the path shown in `data_dir`).
+3. Generate a new enrolment token on the server (**Cluster** page or `POST /api/cluster/enroll-token`).
+4. Restart the agent with `SENTINEL_ENROLL_TOKEN` set to the new token.
+
+The agent will re-enrol and receive a certificate signed by the server's current CA. The error is logged once per agent lifecycle to prevent log spam.
+
+### Portainer Engine ID duplicates
+
+If the same Docker host is monitored by multiple sources (local socket, a Portainer endpoint, and a cluster agent), containers may appear duplicated in the dashboard.
+
+From v2.12 onwards, Sentinel collects the Docker Engine ID from each source and compares them automatically. When two sources share the same Engine ID, the Portainer endpoint is flagged and excluded from scans. A `source_overlap` event appears in the SSE stream and the activity log.
+
+No manual action is needed. If you see duplicate containers on older versions, check whether a Portainer endpoint is pointing at the same Docker host that Sentinel already monitors locally or via a cluster agent.
+
+### Dashboard stuck on "Updating" after queue approval
+
+On versions before v2.12, approving a container update from the queue page could leave the dashboard showing a permanent "Updating" badge on that container. This happened when the SSE `container_update` event was sent between the server-side page render and the SSE connection being established, meaning the event was lost.
+
+**On v2.12+:** This is fixed. The SSE reconnect handler now catches up by refreshing any rows that still show the "Updating" state when the connection is established.
+
+**On older versions:** Reloading the page clears the stale badge. Alternatively, restart Sentinel; maintenance labels are cleared on the next scan cycle.
 
 ### Container not updating
 

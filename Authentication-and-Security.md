@@ -109,13 +109,16 @@ OIDC is configured from the web UI at **Settings > Security > OIDC**, or via the
 ### Login Flow
 
 1. User clicks **Sign in with SSO** on the login page.
-2. Browser redirects to the identity provider's authorization endpoint.
-3. After authentication, the provider redirects back with an authorization code.
-4. Sentinel exchanges the code for an ID token and extracts claims (`preferred_username`, `email`, `name`).
-5. If the username matches an existing local account, a session is created.
-6. If no match exists and auto-create is enabled, a new user is created with the configured default role.
+2. Sentinel generates a CSRF state token, an OIDC nonce, and a PKCE code verifier (S256). All three are stored in HttpOnly cookies (`oidc_state`, `oidc_nonce`, `oidc_pkce`).
+3. Browser redirects to the identity provider's authorization endpoint with the state, nonce, and PKCE code challenge.
+4. After authentication, the provider redirects back with an authorization code.
+5. Sentinel exchanges the code for an ID token using the PKCE verifier, then validates the nonce claim with constant-time comparison.
+6. Claims are extracted (`preferred_username`, `email`, `name`). If the username matches an existing local account, a session is created.
+7. If no match exists and auto-create is enabled, a new user is created with the configured default role.
 
 OIDC users are assigned a random password (they authenticate via the identity provider, not via the Sentinel login form).
+
+The nonce and PKCE protections are automatic - no additional configuration is required. They guard against replay attacks and authorization code interception respectively.
 
 ### Requested Scopes
 
@@ -179,6 +182,10 @@ Sessions are listed and individually revocable from the Account page or via the 
 
 Session rotation: each successful login creates a new session token. Old sessions are not reused.
 
+### Logout
+
+Logout is available only via `POST /logout`. The `GET /logout` route is intentionally not registered - logout must be a CSRF-protected state-changing request. The CSRF double-submit check applies, so the `X-CSRF-Token` header (or `csrf_token` form field) is required.
+
 ---
 
 ## API Tokens
@@ -207,6 +214,23 @@ curl -H "Authorization: Bearer stk_abc123..." \
 ```
 
 Tokens with no expiry remain valid until deleted. Manage tokens from **Settings > Security** or via the API.
+
+---
+
+## Webhook Authentication
+
+The webhook endpoint (`POST /api/webhook`) uses its own secret-based authentication, separate from session or token auth.
+
+The secret **must** be passed via the `X-Webhook-Secret` header. Query-string authentication (`?secret=...`) is not supported - proxies and access logs record URLs verbatim, which would leak the secret into log aggregators and browser history.
+
+```bash
+curl -X POST http://your-server:8080/api/webhook \
+  -H "X-Webhook-Secret: your_secret" \
+  -H "Content-Type: application/json" \
+  -d '{"push_data":{"tag":"latest"},"repository":{"repo_name":"myuser/myapp"}}'
+```
+
+The secret is compared using constant-time comparison to prevent timing attacks. Generate or rotate the secret from Settings > Webhooks in the UI, or via `POST /api/settings/webhook-secret`.
 
 ---
 
@@ -291,7 +315,20 @@ Caddy handles TLS automatically via Let's Encrypt. No additional Sentinel config
 |--------|----------|----------|--------|---------|
 | `sentinel_session` | Yes | Lax | Configurable (`SENTINEL_COOKIE_SECURE`) | Session authentication |
 | `sentinel_csrf` | No | Lax | Configurable | CSRF double-submit value |
-| `oidc_state` | Yes | Lax | Configurable | OIDC authorization state (temporary) |
+| `oidc_state` | Yes | Lax | Configurable | OIDC CSRF state (temporary, cleared after callback) |
+| `oidc_nonce` | Yes | Lax | Configurable | OIDC nonce for replay protection (temporary, cleared after callback) |
+| `oidc_pkce` | Yes | Lax | Configurable | PKCE code verifier for code interception protection (temporary, cleared after callback) |
+
+---
+
+## Dependency Security Notes
+
+Recent dependency bumps addressing known vulnerabilities:
+
+- **grpc** v1.79.3 - fixes connection handling edge cases in the gRPC transport layer used by cluster communication.
+- **go-jose** v4.1.4 - fixes JWT parsing issues in the JOSE library used by the OIDC provider.
+
+Keep Sentinel updated to the latest release to receive these and future security patches.
 
 ---
 

@@ -289,6 +289,19 @@ MQTT Home Assistant discovery shares the MQTT channel's broker connection. Confi
 
 Sentinel accepts inbound webhook notifications from container registries to trigger immediate scans when an image is pushed.
 
+### Authentication
+
+If a webhook secret is configured (`SENTINEL_WEBHOOK_SECRET`), inbound requests must include it in the `X-Webhook-Secret` header:
+
+```bash
+curl -X POST https://your-sentinel/api/webhook \
+  -H "X-Webhook-Secret: your-secret-here" \
+  -H "Content-Type: application/json" \
+  -d '{"image": "nginx:latest"}'
+```
+
+> **Breaking change (v2.12.0):** Query-string authentication (`?secret=...`) has been removed. Secrets passed in URLs can leak into server logs, browser history, and referrer headers. All webhook integrations must migrate to the `X-Webhook-Secret` header.
+
 ### Supported Formats
 
 | Source | Discriminator | Parsed fields |

@@ -15,6 +15,22 @@ docker run -d \
   willluck/docker-sentinel:latest
 ```
 
+With optional cluster and maintenance settings:
+
+```bash
+docker run -d \
+  --name docker-sentinel \
+  --restart unless-stopped \
+  -v /var/run/docker.sock:/var/run/docker.sock:ro \
+  -v sentinel-data:/data \
+  -p 8080:8080 \
+  -p 9443:9443 \
+  -e SENTINEL_POLL_INTERVAL=6h \
+  -e SENTINEL_MAINTENANCE_WINDOW=02:00-06:00 \
+  -e SENTINEL_CLUSTER_ADVERTISE=sentinel.example.com,10.0.1.50 \
+  willluck/docker-sentinel:latest
+```
+
 Or using GHCR:
 
 ```bash

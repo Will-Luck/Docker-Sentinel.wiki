@@ -2,6 +2,14 @@
 
 A container update orchestrator with a web dashboard, written in Go. Monitors Docker containers for image updates, applies per-container update policies, takes pre-update snapshots, and rolls back automatically if a container fails health checks after updating.
 
+### Recent Highlights (v2.12.x)
+
+- **Multi-instance Portainer support** - one Sentinel instance can monitor containers across multiple Portainer servers
+- **Engine ID deduplication** - automatically detects and prevents duplicate scanning when the same Docker host is reachable via multiple Portainer endpoints
+- **Enhanced cluster mode** - `SENTINEL_CLUSTER_ADVERTISE` for multi-network TLS cert SANs, plus actionable CA mismatch guidance
+- **Security hardening** - webhook secrets moved to headers, OIDC nonce + PKCE, CSRF-protected logout
+- **Maintenance windows** - `SENTINEL_MAINTENANCE_WINDOW` restricts auto-updates to a specific time range
+
 ## Update Lifecycle
 
 1. **Scan** running containers and check their update policies

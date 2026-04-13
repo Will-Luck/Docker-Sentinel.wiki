@@ -10,7 +10,7 @@ When authentication is enabled (the default after first-run setup), every API re
 - **API bearer token**, created on the My Account page or via `POST /api/auth/tokens`.
 
 ```
-Authorization: Bearer sntkn_abc123...
+Authorization: Bearer stk_abc123...
 ```
 
 Token-authenticated requests are CSRF-exempt. Session-authenticated requests must include the CSRF token from the `sentinel_csrf` cookie in the `X-CSRF-Token` header.
@@ -870,16 +870,91 @@ curl -X POST -H "Authorization: Bearer $TOKEN" \
 
 ## Connectors
 
-### Portainer
+### Portainer (Multi-Instance)
+
+Sentinel supports connecting to multiple Portainer instances simultaneously. Each instance is identified by a server-generated ID.
+
+#### Instance CRUD
 
 | Method | Path | Permission | Description |
 |---|---|---|---|
-| `GET` | `/api/portainer/endpoints` | `containers.view` | List Portainer endpoints |
-| `GET` | `/api/portainer/endpoints/{id}/containers` | `containers.view` | Containers for an endpoint |
-| `POST` | `/api/settings/portainer-enabled` | `settings.modify` | Toggle Portainer integration |
-| `POST` | `/api/settings/portainer-url` | `settings.modify` | Set Portainer URL |
-| `POST` | `/api/settings/portainer-token` | `settings.modify` | Set Portainer API token |
-| `POST` | `/api/settings/portainer-test` | `settings.modify` | Test connection |
+| `GET` | `/api/portainer/instances` | `settings.modify` | List all configured instances (tokens redacted) |
+| `POST` | `/api/portainer/instances` | `settings.modify` | Add a new Portainer instance |
+| `PUT` | `/api/portainer/instances/{id}` | `settings.modify` | Update an existing instance (partial update) |
+| `DELETE` | `/api/portainer/instances/{id}` | `settings.modify` | Remove an instance |
+| `POST` | `/api/portainer/instances/{id}/test` | `settings.modify` | Test connectivity and populate endpoints |
+
+#### Endpoint Management
+
+| Method | Path | Permission | Description |
+|---|---|---|---|
+| `GET` | `/api/portainer/instances/{id}/endpoints` | `containers.view` | List endpoints for an instance |
+| `PUT` | `/api/portainer/instances/{id}/endpoints/{epid}` | `settings.modify` | Toggle endpoint enabled/blocked state |
+| `GET` | `/api/portainer/endpoints/{id}/containers` | `containers.view` | Containers for a specific endpoint (pass `?instance_id=` query param) |
+
+#### Create Instance
+
+```bash
+curl -X POST -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Production", "url": "https://portainer.example.com", "token": "ptr_your_api_token"}' \
+  http://localhost:8080/api/portainer/instances
+```
+
+**Response** (`201 Created`):
+
+```json
+{
+  "id": "1",
+  "name": "Production",
+  "url": "https://portainer.example.com",
+  "token": "***",
+  "enabled": true
+}
+```
+
+#### Update Instance
+
+Supports partial updates - only include fields you want to change.
+
+```bash
+curl -X PUT -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Production (renamed)", "enabled": false}' \
+  http://localhost:8080/api/portainer/instances/1
+```
+
+#### Test Instance
+
+Tests connectivity and auto-discovers endpoints. Endpoints on the local Docker socket are automatically blocked when the Portainer instance runs on the same host (to avoid duplicating direct monitoring). Endpoints whose Engine ID matches an existing local or cluster source are also auto-blocked.
+
+```bash
+curl -X POST -H "Authorization: Bearer $TOKEN" \
+  http://localhost:8080/api/portainer/instances/1/test
+```
+
+**Response** (`200 OK`):
+
+```json
+{
+  "success": true,
+  "endpoints": [
+    {"ID": 1, "Name": "local", "URL": "unix:///var/run/docker.sock"},
+    {"ID": 2, "Name": "remote-host", "URL": "tcp://192.168.1.x:2376"}
+  ]
+}
+```
+
+#### Update Endpoint
+
+Toggle an endpoint's enabled state, or force-allow a blocked endpoint.
+
+```bash
+curl -X PUT -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"enabled": true, "force_allow": true}' \
+  http://localhost:8080/api/portainer/instances/1/endpoints/2
+```
 
 ### Nginx Proxy Manager
 
@@ -1006,7 +1081,7 @@ curl -X POST -H "Authorization: Bearer $SESSION_TOKEN" \
 {
   "id": "tok_abc123",
   "name": "CI Token",
-  "token": "sntkn_full_token_shown_once"
+  "token": "stk_full_token_shown_once"
 }
 ```
 
@@ -1052,10 +1127,11 @@ curl -X POST -H "Authorization: Bearer $TOKEN" \
 
 ### POST /api/webhook
 
-Uses webhook secret authentication (not session/token). Pass the secret as a query parameter or `X-Webhook-Secret` header.
+Uses webhook secret authentication (not session/token). The secret must be passed via the `X-Webhook-Secret` header. Query-string authentication is not supported.
 
 ```bash
-curl -X POST "http://localhost:8080/api/webhook?secret=your_secret" \
+curl -X POST http://localhost:8080/api/webhook \
+  -H "X-Webhook-Secret: your_secret" \
   -H "Content-Type: application/json" \
   -d '{"push_data":{"tag":"latest"},"repository":{"repo_name":"myuser/myapp"}}'
 ```
