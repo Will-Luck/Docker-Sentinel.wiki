@@ -1,10 +1,12 @@
 # Lifecycle Hooks
 
-Hooks execute commands inside containers before or after an update. Commands run via `docker exec` as the container's default user.
+Hooks run commands inside a container before or after Sentinel updates it. Commands run via `docker exec` as the container's default user, so the container needs a shell and any tools the command uses (for example `curl` or `wget`).
 
 Common uses: database backups, config validation, cache warming, conditional update skipping.
 
-**Prerequisite:** Set `SENTINEL_HOOKS=true` or enable **Settings > Scanning > Enable hooks** in the web UI.
+**Prerequisite:** Set `SENTINEL_HOOKS=true`, or turn on **Settings > Scanning > Lifecycle Hooks > Lifecycle hooks** in the web UI (the Lifecycle Hooks section is shown after **Show Advanced**). Once a toggle has been saved in the web UI, the saved value overrides the environment variable, including after restarts.
+
+Hooks run for standalone containers that Sentinel updates through its own Docker connection. They do not run for Swarm services, containers updated through Portainer, or containers on cluster agents.
 
 ---
 
@@ -12,8 +14,10 @@ Common uses: database backups, config validation, cache warming, conditional upd
 
 | Phase | Runs when | Target container | Can abort update |
 | --- | --- | --- | --- |
-| `pre-update` | After snapshot, before stopping the old container | Old (running) container | Yes |
+| `pre-update` | After the snapshot, before the image backup and pull | Old (running) container | Yes |
 | `post-update` | After the new container passes validation | New container | No |
+
+The post-update hook runs before the finalise step (below), which recreates the container once more to remove the maintenance label. Anything the hook changes in the container's own filesystem is lost at that point, and the application restarts once more. Side effects outside the container, such as an API call or a file on a volume, are kept.
 
 ---
 
@@ -27,12 +31,15 @@ The full update sequence, showing where hooks and Guardian integration fit:
 3. Run pre-update hook (if configured)
      Exit 0  -> continue
      Exit 75 -> skip update, clear maintenance, stop
-     Other   -> abort update, clear maintenance, stop
+     Other exit code, exec error or timeout
+             -> abort update, clear maintenance, record the update
+                as failed, send update_failed, stop
 4. Retag current image as backup (if image_backup enabled)
 5. Pull new image
 6. Stop old container
 7. Remove old container
-8. Create new container (with sentinel.maintenance=true)
+8. Create new container (with sentinel.maintenance=true, plus hook
+   labels if SENTINEL_HOOKS_WRITE_LABELS is on)
 9. Start new container
 10. Wait grace period
 11. Validate (running, not restarting, healthcheck passes)
@@ -47,9 +54,15 @@ The full update sequence, showing where hooks and Guardian integration fit:
 18. Clean up old image (if image cleanup enabled)
 ```
 
+An aborted pre-update is recorded as a failed update in the container's update history and sends the `update_failed` [notification](Notifications), as a failed validation does. Nothing has been changed yet, so there is nothing to roll back. The `update_started` notification has already been sent by the time the hook runs, so a skip with exit 75 is not followed by any other notification and leaves no history record.
+
 ---
 
 ## Configuration
+
+Hooks come from Docker labels or the REST API. There is no hook editor in the web UI; its Lifecycle Hooks section only has the **Lifecycle hooks** and **Write hook labels** toggles.
+
+Each phase is resolved on its own. A hook saved through the API for that container and phase wins; otherwise the container's label for that phase is used. You can mix them, for example an API pre-update hook with a label post-update hook.
 
 ### Via Docker Labels
 
@@ -61,7 +74,7 @@ services:
     image: postgres:16
     labels:
       sentinel.hook.pre-update: "pg_dump -U postgres mydb > /backups/pre-update.sql"
-      sentinel.hook.post-update: "pg_restore -U postgres -d mydb /backups/pre-update.sql"
+      sentinel.hook.post-update: "pg_isready -U postgres"
       sentinel.hook.timeout: "120"
 ```
 
@@ -69,13 +82,23 @@ services:
 | --- | --- | --- |
 | `sentinel.hook.pre-update` | Shell command for pre-update phase | _(none)_ |
 | `sentinel.hook.post-update` | Shell command for post-update phase | _(none)_ |
-| `sentinel.hook.timeout` | Timeout in seconds for both hooks | `30` |
+| `sentinel.hook.timeout` | Timeout in whole seconds, shared by both label hooks | `30` |
 
-Commands are executed as `/bin/sh -c "<your command>"` inside the container.
+Commands are executed as `/bin/sh -c "<your command>"` inside the container, so you do not need your own `sh -c` wrapper. Pre-update hooks read the labels of the running (old) container; post-update hooks read the labels of the new container.
 
-### Via Web UI
+**Docker Compose notes:**
 
-Navigate to **Container Detail > Hooks** or **Settings > Hooks** to create, edit, test, and delete hooks per container. Hooks created in the UI are stored in BoltDB.
+- In the list form of `labels:`, every hook label needs `key=value`. A bare `- sentinel.hook.pre-update` creates a label with an empty value, which runs nothing; Sentinel logs a warning when it sees one.
+
+  ```yaml
+  labels:
+    - "sentinel.hook.pre-update=wget -qO- https://api.example.com/notify"
+  ```
+
+- Compose interpolates `$` in label values. Write `$$` wherever the shell inside the container should see a literal `$`, for example `$$HOSTNAME` or `$$(date +%H)`. A single `$VAR` is replaced by Compose (with an empty string if unset) before Sentinel ever sees the label.
+- With `docker run --label`, put the whole argument in single quotes so the host shell leaves `$` alone.
+
+To check what Sentinel will read, run `docker inspect --format '{{json .Config.Labels}}' <container>`.
 
 ### Via API
 
@@ -83,17 +106,35 @@ Navigate to **Container Detail > Hooks** or **Settings > Hooks** to create, edit
 POST /api/hooks/{container}
 ```
 
-```json
-{
-  "phase": "pre-update",
-  "command": "pg_dump -U postgres mydb > /backups/dump.sql",
-  "timeout": 120
-}
-```
+`{container}` is the container name without the leading `/`. `command` takes either form:
+
+- A string, run as `/bin/sh -c "<string>"` like a label:
+
+  ```json
+  {
+    "phase": "pre-update",
+    "command": "pg_dump -U postgres mydb > /backups/dump.sql",
+    "timeout": 120
+  }
+  ```
+
+- An array of arguments, run as given without a shell:
+
+  ```json
+  {
+    "phase": "post-update",
+    "command": ["/usr/bin/curl", "-sf", "http://localhost/health"]
+  }
+  ```
+
+An empty string or an empty array is rejected with `400`. `timeout` is in seconds and defaults to 30. Saving a hook for a phase replaces any earlier one for that phase.
 
 ```
+GET /api/hooks/{container}
 DELETE /api/hooks/{container}/{phase}
 ```
+
+`GET` lists the hooks saved through the API (not label hooks). API-saved hooks are stored in Sentinel's database (BoltDB) and stay until deleted. See [REST API Reference](REST-API-Reference#hooks).
 
 ---
 
@@ -102,28 +143,60 @@ DELETE /api/hooks/{container}/{phase}
 | Code | Meaning |
 | --- | --- |
 | `0` | Success. Proceed with update. |
-| `75` | Skip. Abort update cleanly, no error recorded. Pre-update only. |
-| Any other | Failure. Abort update with error logged. |
+| `75` | Skip. Abort update cleanly: no history record and no `update_failed` notification. Pre-update only. |
+| Any other | Failure. Abort the update, record it as failed in the update history and send the `update_failed` notification. An exec error or a timeout counts as a failure too. |
 
 Exit code 75 (EX_TEMPFAIL from sysexits.h) is treated as a deliberate skip signal. Use it for conditional updates where the container should not be updated right now but the situation is not an error.
 
 In post-update hooks, exit code 75 has no special meaning. Non-zero exit codes in post-update hooks are logged as warnings but do not trigger a rollback (the update has already succeeded).
 
+The command's output is written to Sentinel's log, so avoid printing secrets.
+
 ---
 
 ## Timeout
 
-Default: **30 seconds**. Override per container with `sentinel.hook.timeout` or via the UI.
+Default: **30 seconds**. Override it with the `sentinel.hook.timeout` label (whole seconds, shared by both label hooks) or with `timeout` per hook in the API. An invalid label value such as `2m` logs a warning and the default is used.
 
-If a hook exceeds its timeout, Sentinel kills the exec process and aborts the update (pre-update) or logs a warning (post-update).
+When a hook runs past its timeout, Sentinel stops waiting and treats the hook as failed: a pre-update hook aborts the update, and a post-update hook logs a warning. Sentinel cannot kill the command; it may keep running inside the container until it finishes. If that matters, limit the command itself, for example with `timeout 100 <command>` where the image provides `timeout`.
 
 ---
 
 ## Label Persistence
 
-When `SENTINEL_HOOKS_WRITE_LABELS=true`, hooks stored in BoltDB (created via UI or API) are written back to the container as Docker labels during recreation. This means hooks survive `docker compose up -d` or manual container recreation, because Sentinel reads them from labels on the next scan.
+When `SENTINEL_HOOKS_WRITE_LABELS=true` (or **Write hook labels** is on in the same settings section), Sentinel copies a container's API-saved hooks onto the new container it creates during an update, as `sentinel.hook.*` labels. The finalise step keeps them, so `docker inspect` and other tools see them, and they travel with the container's configuration. This setting only writes labels; running hooks still needs `SENTINEL_HOOKS`.
 
-Without this setting, hooks exist only in BoltDB and are not visible to other tools that inspect container labels.
+How the labels are written:
+
+- A string command (stored as `/bin/sh -c "<string>"`) becomes the label value unchanged. An array command is written as a shell-quoted command line that `/bin/sh -c` runs as the same arguments.
+- A saved hook replaces a different label for the same phase.
+- `sentinel.hook.timeout` is set to the longest saved timeout, and left out when that is the default 30 seconds unless it replaces an existing timeout label. If the other phase still comes from a label, the existing timeout label is left alone because that hook uses it.
+- Nothing is written during a rollback; the old container is restored from its snapshot.
+
+Things to know:
+
+- `docker compose up -d` recreates the container from the compose file, so written labels disappear. API-saved hooks still run, because Sentinel reads them from its database.
+- Deleting a hook through the API does not remove a label that was already written, and that label then defines the hook. Recreate the container from its compose file or `docker run` command to drop it.
+
+Without this setting, API-saved hooks exist only in Sentinel's database and are not visible to other tools that inspect container labels.
+
+---
+
+## Troubleshooting
+
+Sentinel logs every hook decision during an update:
+
+| Message | Level | Meaning |
+| --- | --- | --- |
+| `running lifecycle hook` | Info | A hook is about to run. Shows `phase` and `source` (`label` or `store`) |
+| `lifecycle hook completed` | Info | The hook finished. Shows the exit code and output |
+| `no lifecycle hooks configured` | Debug | No API-saved hook and no usable label for that phase |
+| `hook label is set but has no command ...` | Warn | The label value is empty, usually the Compose list form without `=value` |
+| `invalid hook timeout label ...` | Warn | `sentinel.hook.timeout` is not a whole number of seconds; 30 is used |
+| `lifecycle hook timed out ...` | Warn | The hook ran past its timeout |
+| `pre-update hook failed, aborting update` | Warn | A pre-update failure stopped the update |
+
+If none of these appear during an update, check that hooks are turned on (see the prerequisite) and that the container is updated through Sentinel's own Docker connection.
 
 ---
 
@@ -143,6 +216,7 @@ Without this setting, hooks exist only in BoltDB and are not visible to other to
 
 | Stage | Maintenance label state | Outcome |
 | --- | --- | --- |
+| Pre-update hook fails or exits 75 | Never set on the container; store flag cleared | Guardian keeps monitoring the old container |
 | Pull fails | Cleared automatically | Guardian resumes monitoring |
 | Create/start fails | Rollback triggered, then cleared | Guardian resumes after rollback |
 | Validation fails | Rollback triggered, then cleared | Guardian resumes after rollback |
@@ -167,6 +241,8 @@ When an update fails validation or the new container fails to start, Sentinel ro
 
 ## Examples
 
+The YAML examples are Compose labels, so a literal `$` is written as `$$`.
+
 **Database backup before update:**
 
 ```yaml
@@ -183,13 +259,13 @@ sentinel.hook.pre-update: "nginx -t"
 **Conditional skip if busy:**
 
 ```yaml
-sentinel.hook.pre-update: "sh -c 'if [ -f /tmp/busy ]; then exit 75; fi'"
+sentinel.hook.pre-update: "if [ -f /tmp/busy ]; then exit 75; fi"
 ```
 
 **Skip unless during business hours:**
 
 ```yaml
-sentinel.hook.pre-update: "sh -c 'H=$(date +%H); [ $H -ge 9 ] && [ $H -lt 17 ] || exit 75'"
+sentinel.hook.pre-update: "H=$$(date +%H); [ $$H -ge 9 ] && [ $$H -lt 17 ] || exit 75"
 ```
 
 **Post-update health verification:**

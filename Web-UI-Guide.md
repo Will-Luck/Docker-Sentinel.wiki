@@ -99,7 +99,6 @@ Reached by clicking a container name on the Dashboard.
 | Snapshots | Pre-update snapshots available for rollback |
 | Policy Override | Per-container policy distinct from the global default |
 | Notification Mode | Override notification behaviour for this container only |
-| Lifecycle Hooks | View and manage pre/post update hook commands |
 | Version History | Timestamped log of every update applied to this container |
 
 ---
@@ -161,9 +160,9 @@ Add, edit, test, and delete notification providers. Supported: Gotify, Slack, Di
 
 Credential management for private registries. Docker Hub rate limit status is displayed here. Credentials are applied automatically when pulling image metadata.
 
-### Hooks
+### Lifecycle Hooks
 
-Lifecycle hook management. Only visible when `SENTINEL_HOOKS=true`. Toggle hook persistence to labels.
+On the Scanning tab, shown after **Show Advanced**. Two toggles: **Lifecycle hooks** (`SENTINEL_HOOKS`) turns hook execution on, and **Write hook labels** (`SENTINEL_HOOKS_WRITE_LABELS`) writes hooks saved through the REST API onto recreated containers as labels. A value saved here overrides the environment variable. There is no hook editor in the web UI: hooks come from `sentinel.hook.*` labels or the REST API. See [Lifecycle Hooks](Lifecycle-Hooks).
 
 ### Security
 

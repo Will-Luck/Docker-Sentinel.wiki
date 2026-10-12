@@ -478,7 +478,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" \
 
 ### GET /api/settings
 
-Returns all configuration values merged from environment variables and runtime overrides stored in BoltDB.
+Returns all configuration values merged from environment variables and runtime overrides stored in BoltDB. The toggle keys `hooks_enabled`, `hooks_write_labels`, `image_cleanup`, `dependency_aware` and `latest_auto_update` are always present and report the value in effect.
 
 ```bash
 curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/settings
@@ -544,8 +544,8 @@ All setting modification endpoints accept JSON request bodies and require `setti
 | `POST` | `/api/settings/image-cleanup` | `{"enabled": true}` | Remove old images after update |
 | `POST` | `/api/settings/image-backup` | `{"enabled": true}` | Backup images before update |
 | `POST` | `/api/settings/schedule` | `{"schedule": "0 3 * * *"}` | Cron schedule (empty to disable) |
-| `POST` | `/api/settings/hooks-enabled` | `{"enabled": true}` | Toggle lifecycle hooks |
-| `POST` | `/api/settings/hooks-write-labels` | `{"enabled": true}` | Toggle hook label persistence |
+| `POST` | `/api/settings/hooks-enabled` | `{"enabled": true}` | Toggle lifecycle hooks (overrides `SENTINEL_HOOKS`) |
+| `POST` | `/api/settings/hooks-write-labels` | `{"enabled": true}` | Toggle writing API-saved hooks as container labels (overrides `SENTINEL_HOOKS_WRITE_LABELS`) |
 | `POST` | `/api/settings/dependency-aware` | `{"enabled": true}` | Dependency-aware update ordering |
 | `POST` | `/api/settings/rollback-policy` | `{"policy": "manual"}` | Policy after rollback (none/manual/pinned) |
 | `POST` | `/api/settings/version-scope` | `{"scope": "minor"}` | Default version scope |
@@ -750,18 +750,26 @@ curl -X POST -H "Authorization: Bearer $TOKEN" \
 
 | Method | Path | Permission | Description |
 |---|---|---|---|
-| `GET` | `/api/hooks/{container}` | `settings.view` | List hooks for a container |
-| `POST` | `/api/hooks/{container}` | `settings.modify` | Create or update a hook |
+| `GET` | `/api/hooks/{container}` | `settings.view` | List hooks saved through the API for a container (not label hooks) |
+| `POST` | `/api/hooks/{container}` | `settings.modify` | Create or replace the hook for a phase |
 | `DELETE` | `/api/hooks/{container}/{phase}` | `settings.modify` | Delete a hook |
 
-Valid phases: `pre-update`, `post-update`. For remote containers, add `?host=<hostID>`.
+Valid phases: `pre-update`, `post-update`. `{container}` is the container name without the leading `/`. For remote containers, add `?host=<hostID>`. A hook saved here takes precedence over the container's `sentinel.hook.*` label for the same phase. See [Lifecycle Hooks](Lifecycle-Hooks).
 
 ### POST /api/hooks/{container}
+
+| Field | Type | Description |
+|---|---|---|
+| `phase` | string | `pre-update` or `post-update` |
+| `command` | string or array | A string runs as `/bin/sh -c "<string>"` and is stored as `["/bin/sh", "-c", "<string>"]`. An array of strings runs as given, without a shell. An empty string or empty array returns `400` |
+| `timeout` | integer | Seconds, default `30` |
+
+String form:
 
 ```bash
 curl -X POST -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"phase":"pre-update","command":["sh","-c","pg_dump > backup.sql"],"timeout":60}' \
+  -d '{"phase":"pre-update","command":"pg_dump -U postgres mydb > /backups/dump.sql","timeout":60}' \
   http://localhost:8080/api/hooks/postgres
 ```
 
@@ -769,9 +777,18 @@ curl -X POST -H "Authorization: Bearer $TOKEN" \
 {
   "container_name": "postgres",
   "phase": "pre-update",
-  "command": ["sh", "-c", "pg_dump > backup.sql"],
+  "command": ["/bin/sh", "-c", "pg_dump -U postgres mydb > /backups/dump.sql"],
   "timeout": 60
 }
+```
+
+Array form:
+
+```bash
+curl -X POST -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"phase":"post-update","command":["/usr/bin/curl","-sf","http://localhost/health"]}' \
+  http://localhost:8080/api/hooks/api
 ```
 
 ---

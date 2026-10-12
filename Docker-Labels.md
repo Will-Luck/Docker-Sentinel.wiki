@@ -21,10 +21,12 @@ Sentinel reads Docker labels prefixed with `sentinel.` to configure per-containe
 | `sentinel.semver` | `patch`, `minor`, `major`, `all` | _(inferred from tag)_ | Controls version scope for semver-tagged images. `patch` = same major.minor only. `minor` = same major only. `major`/`all` = any newer version |
 | `sentinel.include-tags` | Regex | _(absent)_ | Only consider tags matching this regex when checking for updates |
 | `sentinel.exclude-tags` | Regex | _(absent)_ | Ignore tags matching this regex when checking for updates |
-| `sentinel.depends-on` | Comma-separated names | _(absent)_ | Containers that this one depends on. When a dependency is updated, this container is restarted. Requires `SENTINEL_DEPENDENCY_AWARE=true` |
-| `sentinel.hook.pre-update` | Shell command | _(absent)_ | Command executed inside the old container before the update starts. Requires `SENTINEL_HOOKS=true` |
-| `sentinel.hook.post-update` | Shell command | _(absent)_ | Command executed inside the new container after the update succeeds. Requires `SENTINEL_HOOKS=true` |
-| `sentinel.hook.timeout` | Integer (seconds) | `30` | Timeout for hook commands. Applies to both pre-update and post-update hooks on this container |
+| `sentinel.depends-on` | Comma-separated names | _(absent)_ | Containers that this one depends on. When a dependency is updated, this container is restarted. Requires `SENTINEL_DEPS=true` (the default) |
+| `sentinel.hook.pre-update` | Shell command | _(absent)_ | Command run with `/bin/sh -c` inside the old container before the image is pulled. A non-zero exit aborts the update; exit 75 skips it. Requires `SENTINEL_HOOKS=true`. A hook saved through the REST API for this phase takes precedence. See [Lifecycle Hooks](Lifecycle-Hooks) |
+| `sentinel.hook.post-update` | Shell command | _(absent)_ | Command run with `/bin/sh -c` inside the new container after it passes validation. A failure is logged only. Requires `SENTINEL_HOOKS=true`. A hook saved through the REST API for this phase takes precedence |
+| `sentinel.hook.timeout` | Integer (seconds) | `30` | Timeout for the label hooks, shared by both phases. Whole seconds only; an invalid value logs a warning and uses 30 |
+
+In the Compose list form of `labels:`, hook labels need `key=value` (a bare key gives an empty command that runs nothing), and a literal `$` in a hook command must be written as `$$`.
 
 ---
 

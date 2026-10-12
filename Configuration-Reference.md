@@ -103,8 +103,10 @@ Additional notification providers (Slack, Discord, Ntfy, Telegram, Pushover, Ema
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `SENTINEL_HOOKS` | `false` | Enable lifecycle hooks (pre/post-update scripts) |
-| `SENTINEL_HOOKS_WRITE_LABELS` | `false` | Allow hooks to write Docker labels on containers |
+| `SENTINEL_HOOKS` | `false` | Run lifecycle hooks during updates. Hooks come from `sentinel.hook.*` labels or the REST API. Web UI: **Settings > Scanning > Lifecycle Hooks > Lifecycle hooks** |
+| `SENTINEL_HOOKS_WRITE_LABELS` | `false` | When Sentinel recreates a container during an update, write its hooks saved through the REST API onto the new container as `sentinel.hook.*` labels. Web UI: **Write hook labels** in the same section |
+
+A value saved with either toggle in the web UI overrides the environment variable. See [Lifecycle Hooks](Lifecycle-Hooks).
 
 ## Metrics
 
