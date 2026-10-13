@@ -36,6 +36,16 @@ docker cp sentinel:/data/sentinel.db ./sentinel-backup.db
 
 ## Version History
 
+### 2.17.0
+
+- **Portainer connector removed.** Sentinel no longer scans or updates containers through the Portainer API, and the Portainer pages, settings and `/api/portainer/*` endpoints are gone. To keep monitoring those hosts, run a Sentinel agent on each one (see [Cluster Mode](Cluster-Mode)). Saved Portainer settings stay in the database, so downgrading restores them. Queued Portainer updates are dropped at startup, and `SENTINEL_PORTAINER_URL` / `SENTINEL_PORTAINER_TOKEN` are ignored with a warning.
+- **Give Sentinel time to finish an update when it stops:** `stop_grace_period: 2m` in compose, or `--stop-timeout 120` with `docker run`.
+- **Built with Go 1.27.2.** macOS binaries need macOS 13 or later, and Sentinel exits at startup if `GODEBUG` sets a setting Go 1.27 removed (`tlsrsakex`, `tls10server`, `tls3des`, `tlsunsafeekm`, `x509keypairleaf`, `asynctimerchan`, `x509sha1`) to its old value. Remove such a setting before upgrading.
+- **Cluster mode:** agents now renew their certificates. Upgrade the server first; agents older than v2.17.0 do not renew, so update them before their first year is up ("Auto-update agents" now works).
+- **2FA:** if you turned on 2FA before this release, your recovery codes are unusable. Turn 2FA off and on again to get working ones.
+- **`remove_volumes`** now means "start the updated container on fresh anonymous volumes", like `docker compose up -V`. Off (the default) keeps them, with their data.
+- A value saved on the Settings page now overrides the environment for image backup, remove volumes and the rollback policy.
+
 ### 2.12.x
 
 **Breaking change:**
@@ -44,7 +54,7 @@ docker cp sentinel:/data/sentinel.db ./sentinel-backup.db
 
 **New features:**
 
-- Multi-instance Portainer support - configure and monitor multiple Portainer servers simultaneously. Instances can be added, removed, and toggled at runtime via the web UI or API.
+- Multi-instance Portainer support (removed in v2.17.0) - configure and monitor multiple Portainer servers simultaneously. Instances can be added, removed, and toggled at runtime via the web UI or API.
 - Engine ID deduplication - Sentinel collects the Docker Engine ID from each source (local socket, cluster agents, Portainer endpoints) and automatically blocks duplicate scanning when two sources point at the same daemon.
 - `SENTINEL_CLUSTER_ADVERTISE` environment variable - add extra IPs or hostnames to the server TLS certificate SANs so agents can connect via Tailscale IPs, DNS names, or other addresses not auto-detected from host interfaces.
 - Stopped containers shown by default on the dashboard (configurable in Settings).
