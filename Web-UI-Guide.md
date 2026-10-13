@@ -158,7 +158,9 @@ Add, edit, test, and delete notification providers. Supported: Gotify, Slack, Di
 
 ![Registries](images/settings-registries.png)
 
-Credential management for private registries. Docker Hub rate limit status is displayed here. Credentials are applied automatically when pulling image metadata.
+Credential management for private registries. Docker Hub rate limit status is displayed here. Credentials are applied automatically when pulling image metadata, and Sentinel sends the stored logins to Docker for every pull and digest lookup (including Swarm service updates and remote hosts), so a private registry needs no `docker login` on the host. Registries that answer with a Bearer challenge (such as lscr.io and GitLab) work too. A registry whose stored login was rejected (401 or 403) is marked here.
+
+A **cloud registry logins** form covers AWS ECR (region, access key, secret key), Azure ACR (tenant ID, client ID, client secret, login server) and Google GCR / Artifact Registry (service account JSON). They are used for tag listing, digest lookups and pulls for a matching host when no login is stored for that host. Secrets are never shown again once saved; leave a secret blank to keep it. A restart applies a change.
 
 ### Lifecycle Hooks
 
@@ -170,6 +172,12 @@ On the Scanning tab, shown after **Show Advanced**. Two toggles: **Lifecycle hoo
 
 TLS configuration and session settings.
 
+**Signature Verification** sets the mode (disabled, warn, enforce), the cosign path and the keyless fields: **Signer identity**, **Identity is a pattern** and **OIDC issuer**. Keyless verification refuses unless the expected signer is set. See [Configuration Reference](Configuration-Reference#signature-verification). Settings also shows whether Trivy is available.
+
+**System Settings** has a **History retention** field: days of update history and activity log to keep (0 keeps everything). A value saved there overrides `SENTINEL_HISTORY_RETENTION_DAYS`, and the page says which one is in effect.
+
+On the user list, administrators can use **Allow SSO link** and remove a user's SSO link. Signed-in users link their SSO identity from the **Account** page.
+
 ### Appearance
 
 ![Appearance](images/settings-appearance.png)
@@ -179,6 +187,8 @@ Theme selector (Light, Dark, Auto), default group collapse behaviour, and dashbo
 ### About
 
 Running version, build date, uptime, Go runtime version, and memory statistics. Self-update trigger.
+
+Self-update works when Sentinel publishes a host port. Sentinel sets the replacement up and starts a short-lived helper container from the image the running instance uses (the Docker socket must be mounted in the Sentinel container). The helper stops the old container, starts the new one, waits for it to stay up (and healthy, if it has a health check) and puts the old one back if it does not. The outcome is left in the data directory and logged by the new instance on startup. If the socket is not mounted (a TCP Docker host), the in-process swap is used instead, which needs no published ports. In enforce mode the new image goes through the signature gate first.
 
 ---
 
@@ -191,11 +201,11 @@ Only visible when `SENTINEL_CLUSTER=true`. Manages enrolled Agent hosts.
 | Column | Description |
 | --- | --- |
 | Host | Hostname registered at enrolment |
-| Status | Online / Offline / Draining |
+| Status | Online / Offline / Paused |
 | Last Seen | Timestamp of last Agent heartbeat |
-| Actions | Drain, Revoke, Remove |
+| Actions | Pause / Resume, Revoke, Remove |
 
-- **Drain**: pauses update triggers for the host while keeping it enrolled
+- **Pause**: no new updates for the host from any path (a rollback still goes through) while keeping it enrolled; **Resume** ends the pause
 - **Revoke**: invalidates the host certificate; Agent must re-enrol
 - **Remove**: deletes the host record entirely
 
