@@ -8,6 +8,7 @@ Images are published to both Docker Hub and GitHub Container Registry for `linux
 docker run -d \
   --name docker-sentinel \
   --restart unless-stopped \
+  --stop-timeout 120 \
   -v /var/run/docker.sock:/var/run/docker.sock:ro \
   -v sentinel-data:/data \
   -p 8080:8080 \
@@ -21,6 +22,7 @@ With optional cluster and maintenance settings:
 docker run -d \
   --name docker-sentinel \
   --restart unless-stopped \
+  --stop-timeout 120 \
   -v /var/run/docker.sock:/var/run/docker.sock:ro \
   -v sentinel-data:/data \
   -p 8080:8080 \
@@ -37,6 +39,7 @@ Or using GHCR:
 docker run -d \
   --name docker-sentinel \
   --restart unless-stopped \
+  --stop-timeout 120 \
   -v /var/run/docker.sock:/var/run/docker.sock:ro \
   -v sentinel-data:/data \
   -p 8080:8080 \
@@ -58,6 +61,10 @@ docker run -d \
 | `8080` | Web dashboard and REST API (configurable via `SENTINEL_WEB_PORT`) |
 | `9443` | gRPC cluster port (only needed in cluster mode, configurable via `SENTINEL_CLUSTER_PORT`) |
 
+### Stop grace period
+
+Sentinel keeps a journal of every container it is replacing, so it can finish or undo an update after a crash. Give it time to finish an update when it is stopped: `--stop-timeout 120` with `docker run`, or `stop_grace_period: 2m` in compose (it waits up to two minutes for updates in flight).
+
 ### Self-skip label
 
 The official image includes `sentinel.self=true` so Sentinel will not attempt to update itself. If you build your own image, add this label to your `docker run` command:
@@ -74,6 +81,7 @@ services:
     image: willluck/docker-sentinel:latest
     container_name: docker-sentinel
     restart: unless-stopped
+    stop_grace_period: 2m
     ports:
       - "8080:8080"
     volumes:
@@ -109,11 +117,13 @@ chmod +x docker-sentinel-linux-amd64
 ./docker-sentinel-linux-amd64
 ```
 
+macOS binaries need macOS 13 or later.
+
 The binary connects to the Docker socket at `/var/run/docker.sock` by default. Override with `SENTINEL_DOCKER_SOCK`.
 
 ## Building from Source
 
-Requires Go 1.24+ and esbuild (installed automatically by the Makefile).
+Requires Go 1.26 or later (which fetches go1.27.2 through `GOTOOLCHAIN=auto`) and esbuild (installed automatically by the Makefile).
 
 ```bash
 git clone https://github.com/Will-Luck/Docker-Sentinel.git
@@ -145,7 +155,7 @@ docker build \
   -t docker-sentinel:dev .
 ```
 
-The Dockerfile uses a two-stage build: `golang:1.24-alpine` for compilation, `alpine:3.21` for the final image.
+The Dockerfile uses a two-stage build: `golang:1.27-alpine` for compilation, `alpine:3.24` for the final image.
 
 ## Setup Wizard
 
