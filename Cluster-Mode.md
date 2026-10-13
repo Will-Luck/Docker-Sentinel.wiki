@@ -145,14 +145,16 @@ docker run -d \
 
 ### Enrollment Flow (Internal)
 
-1. Server admin generates a one-time token (`POST /api/cluster/enroll-token`). Only the HMAC-SHA256 hash is stored; the plaintext is shown once.
+1. Server admin generates a one-time token (`POST /api/cluster/enroll-token`). Only the HMAC-SHA256 hash is stored; the plaintext is shown once. The token ends with the fingerprint of the server's CA (`<secret>.<fingerprint>`), so copy all of it.
 2. Agent generates an ECDSA P-256 key pair and creates a PKCS#10 CSR.
-3. Agent connects to the server **without** a client certificate (TLS with `InsecureSkipVerify` since it doesn't have the CA cert yet).
+3. Agent connects to the server **without** a client certificate. The server sends its CA in the TLS handshake, and the agent checks that its fingerprint matches the one in the token before it sends the token, and again on the CA it receives. A token without a fingerprint (from an older server) still enrols, with a warning that the server could not be checked.
 4. Agent sends `Enroll` RPC with the token and CSR.
 5. Server validates the token (HMAC comparison), marks it used, signs the CSR.
 6. Server returns: host ID, CA certificate PEM, signed agent certificate PEM.
 7. Agent persists `ca.pem`, `agent.pem`, `agent-key.pem`, and `host-id` to `SENTINEL_CLUSTER_DIR`.
 8. All subsequent connections use mTLS with the enrolled certificate.
+
+If the answer never reaches the agent, the same agent (the same key) may enrol again with the same token for 10 minutes and gets the same host. Every refused token (used, expired, not matching) is logged with the host name and address that presented it.
 
 ---
 
@@ -190,14 +192,15 @@ The enrollment token signing key is a dedicated random secret (not derived from 
 | State | Description |
 |-------|-------------|
 | Active | Agent connected. Containers visible on the dashboard. Commands dispatched normally. |
-| Paused | No new updates dispatched. In-progress operations finish. Agent remains connected. |
+| Paused | No new updates dispatched from any path (a rollback still goes through). In-progress operations finish. Agent remains connected. Use **Resume** to end the pause. |
 | Decommissioned | Certificate revoked. Agent cannot reconnect without re-enrolling. |
 
 ### Actions
 
 | Action | API | Effect |
 |--------|-----|--------|
-| Pause | `POST /api/cluster/hosts/{id}/pause` | Stop scheduling updates on this host |
+| Pause | `POST /api/cluster/hosts/{id}/pause` | Stop scheduling updates on this host (a rollback still goes through) |
+| Resume | `POST /api/cluster/hosts/{id}/resume` | End the pause |
 | Remove | `DELETE /api/cluster/hosts/{id}` | Disconnect agent, delete from registry |
 | Revoke | `POST /api/cluster/hosts/{id}/revoke` | Add cert serial to CRL, disconnect, delete from registry |
 
@@ -245,6 +248,7 @@ From the server dashboard, operators can manage containers on any connected agen
 | Update | Pull new image, swap in a replacement container with the same config |
 | Stop / Start / Restart | Container lifecycle actions |
 | View logs | Fetch the last N lines of container output (max 500) |
+| Run hooks | Execute lifecycle hooks around an update (see [Lifecycle Hooks on Agents](#lifecycle-hooks-on-agents)) |
 
 All operations use synchronous request/response over the bidirectional gRPC stream. The server registers a response channel before sending a command and blocks until the agent replies or a timeout occurs.
 
@@ -252,16 +256,47 @@ All operations use synchronous request/response over the bidirectional gRPC stre
 
 1. Server sends `UpdateContainerRequest` with container name, target image, and optional digest.
 2. Agent inspects the running container to capture its full configuration.
-3. Agent pulls the target image.
+3. Agent pulls the target image, using the registry credentials the server sends with the request (stored logins and cloud registry logins for the image's registry).
 4. Agent parks the old container as `<name>-sentinel-old`, creates the replacement under the real name with the new image's defaults (keeping the settings you made yourself, plus volumes, ports and networks), and starts it.
 5. Once the new container has started, the agent removes the old one. On any failure it puts the old one back and starts it again.
 6. Agent pushes a fresh container list followed by the `UpdateResult`.
 
-Anonymous volumes (an image `VOLUME` or a bare `-v /path`) are carried over, as on the server. `sentinel.remove-volumes=true` on a container, or `SENTINEL_REMOVE_VOLUMES=true` on the agent, starts the updated container on fresh anonymous volumes instead. **The server's Remove volumes setting does not reach agents**; set `SENTINEL_REMOVE_VOLUMES` on each agent.
+Anonymous volumes (an image `VOLUME` or a bare `-v /path`) are carried over, as on the server. `sentinel.remove-volumes=true` on a container, or `SENTINEL_REMOVE_VOLUMES=true` on the agent, starts the updated container on fresh anonymous volumes instead (see [Settings Sync](#settings-sync) for the server's setting).
 
-Lifecycle hooks are not sent to agents: hooks run only for containers the server updates through its own Docker connection.
+Before it asks an agent to update, the server checks the image signature with the same rules as for its own containers (see [Configuration Reference](Configuration-Reference#signature-verification)). A rollback is not checked.
 
-**Known limitation:** an agent that stops part way through updating a container (agent restart, host reboot) does not finish or undo the update on its own. The container may be left stopped or under `<name>-sentinel-old`; check it by hand.
+### Remote Containers Follow the Same Rules
+
+A scan applies the same rules to a container on an agent as to a local one: the update delay, the maintenance window, the `sentinel.schedule` label, pull-only (global or `sentinel.pull-only`; the agent pulls the image and reports how it went, and the container is left alone) and "Ignore version". A host that is paused gets no new updates from any path.
+
+Notifications are sent when an update of a remote container is available, starts, succeeds or fails, named "container on host". Agents send their container list every 5 minutes, so a container stopped or started by hand shows its new state without waiting for the next scan. An agent restarted with a new `SENTINEL_HOST_NAME` takes the new name in the cluster.
+
+### Lifecycle Hooks on Agents
+
+[Lifecycle hooks](Lifecycle-Hooks) run around a remote update exactly as around a local one. The hooks saved on the server for that container win over its `sentinel.hook.*` labels. The pre-update hook runs in the old container before anything changes (exit 75 skips the update; any other failure aborts it) and the post-update hook runs in the new container (a failure is reported with the result). They follow the hooks setting, which the server sends to its agents. A rollback runs no hooks.
+
+### Crash Recovery
+
+Agents run every update through the same journalled swap as the server does, with the journal kept in the agent's database (`SENTINEL_DB_PATH`). If an agent is killed part way through an update (restart, crash, host reboot), the update is finished or undone when the agent starts again, and retried every minute until it is resolved. Until then the agent refuses other updates of that container.
+
+If an agent cannot resolve one on its own, fix the containers on that host by hand and then discard the record from the server:
+
+```bash
+curl -X DELETE -H "Authorization: Bearer $TOKEN" \
+  "http://sentinel-hub:8080/api/swaps/nginx?host=<hostID>"
+```
+
+Agents older than v3.0.0 cannot do this, and the server says so.
+
+A stopping agent waits up to 90 seconds for commands it is running (an update half way through) before it closes its database, and exits cleanly.
+
+### Settings Sync
+
+The server sends its image cleanup, image backup, lifecycle hooks and dependency awareness settings to each agent when it connects, and again within a heartbeat (30 seconds) of a change. Agents keep the last ones received for when the server is away. **A setting given in an agent's own environment** (`SENTINEL_IMAGE_CLEANUP`, `SENTINEL_IMAGE_BACKUP`, `SENTINEL_HOOKS`, `SENTINEL_DEPS`, `SENTINEL_REMOVE_VOLUMES`) **wins on that agent's host**; the cluster settings page says so. Update delay, rollback policy and the update policy itself stay with the server, which decides when a remote update runs.
+
+Remove volumes is sent only when **Remove volumes on agents too** is on in the cluster settings (off by default). Check it before turning it on: an agent's containers then start on new anonymous volumes and the old ones are deleted.
+
+After an update an agent removes the old image when image cleanup is on, tags it as a backup first when image backup is on, and restarts the container's dependents when dependency awareness is on.
 
 ---
 
@@ -336,7 +371,7 @@ Agents advertise their capabilities during heartbeat. Current feature set:
 | Feature | Description |
 |---------|-------------|
 | `update` | Container update lifecycle (pull, stop, recreate, start) |
-| `hooks` | Execute commands inside containers (advertised, but the server does not send hooks to agents) |
+| `hooks` | Execute commands inside containers |
 | `pull` | Pre-pull images |
 | `list` | List containers |
 | `logs` | Fetch container logs |
@@ -350,7 +385,7 @@ Agents advertise their capabilities during heartbeat. Current feature set:
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `SENTINEL_CLUSTER` | `false` | Enable the gRPC cluster listener |
-| `SENTINEL_CLUSTER_PORT` | `9443` | gRPC listen port |
+| `SENTINEL_CLUSTER_PORT` | `9443` | gRPC listen port. When set in the environment it wins over the port saved in the settings |
 | `SENTINEL_CLUSTER_DIR` | `/data/cluster` | CA, certificates, and HMAC key storage |
 | `SENTINEL_CLUSTER_ADVERTISE` | (empty) | Extra IPs or hostnames added to the server TLS certificate as Subject Alternative Names (comma-separated) |
 
@@ -364,7 +399,8 @@ Agents advertise their capabilities during heartbeat. Current feature set:
 | `SENTINEL_HOST_NAME` | | Human-readable agent name displayed in the dashboard |
 | `SENTINEL_GRACE_PERIOD_OFFLINE` | `30m` | Time offline before autonomous mode activates |
 | `SENTINEL_CLUSTER_DIR` | `/data/cluster` | Local certificate and state storage |
-| `SENTINEL_REMOVE_VOLUMES` | `false` | Start updated containers on fresh anonymous volumes. The server's setting is not sent to agents |
+| `SENTINEL_REMOVE_VOLUMES` | `false` | Start updated containers on fresh anonymous volumes. Wins over the server's setting on this agent |
+| `SENTINEL_WEB_ENABLED` | `true` | Set `false` for a headless agent. With `SENTINEL_ENROLL_TOKEN` and `SENTINEL_SERVER_ADDR` set, the agent role is selected on a fresh start (an explicit `SENTINEL_MODE` still wins) |
 
 ---
 
