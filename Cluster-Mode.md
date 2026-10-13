@@ -169,7 +169,17 @@ docker run -d \
 | Server SAN | localhost, 127.0.0.1, ::1, plus all private IPs from host interfaces, plus any entries from `SENTINEL_CLUSTER_ADVERTISE` |
 | Token signing | HMAC-SHA256 with a random 32-byte key (persisted to `hmac-key.bin`) |
 | Revocation | Certificate serial added to BoltDB CRL; checked at TLS handshake and per-RPC |
-| Certificate renewal | Agent sends a new CSR when cert approaches expiry; server signs and delivers it inline |
+| Certificate renewal | Agent sends a new CSR in the last third of its certificate's life; server signs and delivers it inline (see [Certificate Renewal](#certificate-renewal)) |
+| Clock skew | Certificates are valid from 24 hours before they are issued |
+
+### Certificate Renewal
+
+An agent certificate lasts a year. Once less than a third of its life is left, the agent asks the server for a new one over its live connection and switches to it. The server keeps the old certificate valid until the agent connects with the new one. The server also renews its own certificate before it expires.
+
+- Agents ask only a server that says it renews safely. A v2.17.0 agent keeps its working certificate (and logs a warning) when its server is older, so **upgrade the server before the agents**.
+- Agents older than v2.17.0 do not renew. Update them before their first year is up; with **Auto-update agents** on, the server does this for you.
+- The server signs a renewal only for a new ECDSA P-256 or P-384 key, at most once per host every five minutes.
+- Certificates are valid from 24 hours back, so an agent whose clock runs behind the server can still connect. An expired or not-yet-valid certificate gets its own explanation in the agent log, pointing at the clocks where that is the cause.
 
 The enrollment token signing key is a dedicated random secret (not derived from the CA certificate). It is generated on first run and stored with 0600 permissions.
 
@@ -201,8 +211,6 @@ Click **Generate Token** on the Cluster page to produce a one-time enrolment tok
 
 ![Connectors NPM](images/connectors.png)
 
-![Connectors Portainer](images/connectors-portainer.png)
-
 ### SENTINEL_CLUSTER_ADVERTISE
 
 By default, the server TLS certificate includes `localhost`, `127.0.0.1`, `::1`, and all private IPs detected on host network interfaces. If agents connect via an address that is not in this set (e.g. a Tailscale IP, a DNS name, or a public IP), TLS verification will fail because the server address does not match any certificate SAN.
@@ -219,19 +227,11 @@ This can also be configured at runtime via **Settings > Cluster** in the web UI 
 
 ---
 
-### Engine ID Deduplication
+### Duplicate Engines
 
-When multiple sources monitor the same Docker daemon (e.g. the local socket, a Portainer endpoint, and a cluster agent all pointing at the same host), Sentinel can detect the overlap and automatically prevent duplicate container entries.
+Each Docker daemon has a unique Engine ID, which each agent reports in its heartbeat. If the same Docker engine is enrolled as more than one host (for example an agent installed twice on one machine), its containers are counted twice and approvals can race.
 
-Each Docker daemon has a unique Engine ID. Sentinel collects this ID from:
-
-- The local Docker socket on startup (stored as `local_engine_id` in the database).
-- Each cluster agent, which reports its Engine ID during heartbeats (stored in the host registry).
-- Each Portainer endpoint, which exposes the Engine ID via the Portainer API.
-
-When a cluster agent reports its Engine ID, the server compares it against all configured Portainer endpoints. If a Portainer endpoint has the same Engine ID as a connected agent, the endpoint is automatically flagged to prevent scanning the same containers twice. A `source_overlap` event is emitted via SSE to notify the dashboard.
-
-This is fully automatic and requires no configuration. The deduplication check runs whenever an agent reports its Engine ID or a Portainer endpoint is added.
+From v2.17.0 the server logs a warning naming both hosts, and the Cluster page shows a warning on the host card. Sentinel does not remove either host: remove the duplicate yourself.
 
 ---
 
@@ -242,10 +242,9 @@ From the server dashboard, operators can manage containers on any connected agen
 | Operation | Description |
 |-----------|-------------|
 | List containers | Real-time container list with state, image, ports |
-| Update | Pull new image, stop, remove, recreate with same config |
+| Update | Pull new image, swap in a replacement container with the same config |
 | Stop / Start / Restart | Container lifecycle actions |
 | View logs | Fetch the last N lines of container output (max 500) |
-| Run hooks | Execute commands inside containers |
 
 All operations use synchronous request/response over the bidirectional gRPC stream. The server registers a response channel before sending a command and blocks until the agent replies or a timeout occurs.
 
@@ -254,9 +253,15 @@ All operations use synchronous request/response over the bidirectional gRPC stre
 1. Server sends `UpdateContainerRequest` with container name, target image, and optional digest.
 2. Agent inspects the running container to capture its full configuration.
 3. Agent pulls the target image.
-4. Agent stops, removes, and recreates the container with the new image (preserving env vars, volumes, ports, networks).
-5. Agent starts the new container.
+4. Agent parks the old container as `<name>-sentinel-old`, creates the replacement under the real name with the new image's defaults (keeping the settings you made yourself, plus volumes, ports and networks), and starts it.
+5. Once the new container has started, the agent removes the old one. On any failure it puts the old one back and starts it again.
 6. Agent pushes a fresh container list followed by the `UpdateResult`.
+
+Anonymous volumes (an image `VOLUME` or a bare `-v /path`) are carried over, as on the server. `sentinel.remove-volumes=true` on a container, or `SENTINEL_REMOVE_VOLUMES=true` on the agent, starts the updated container on fresh anonymous volumes instead. **The server's Remove volumes setting does not reach agents**; set `SENTINEL_REMOVE_VOLUMES` on each agent.
+
+Lifecycle hooks are not sent to agents: hooks run only for containers the server updates through its own Docker connection.
+
+**Known limitation:** an agent that stops part way through updating a container (agent restart, host reboot) does not finish or undo the update on its own. The container may be left stopped or under `<name>-sentinel-old`; check it by hand.
 
 ---
 
@@ -331,7 +336,7 @@ Agents advertise their capabilities during heartbeat. Current feature set:
 | Feature | Description |
 |---------|-------------|
 | `update` | Container update lifecycle (pull, stop, recreate, start) |
-| `hooks` | Execute commands inside containers |
+| `hooks` | Execute commands inside containers (advertised, but the server does not send hooks to agents) |
 | `pull` | Pre-pull images |
 | `list` | List containers |
 | `logs` | Fetch container logs |
@@ -359,6 +364,7 @@ Agents advertise their capabilities during heartbeat. Current feature set:
 | `SENTINEL_HOST_NAME` | | Human-readable agent name displayed in the dashboard |
 | `SENTINEL_GRACE_PERIOD_OFFLINE` | `30m` | Time offline before autonomous mode activates |
 | `SENTINEL_CLUSTER_DIR` | `/data/cluster` | Local certificate and state storage |
+| `SENTINEL_REMOVE_VOLUMES` | `false` | Start updated containers on fresh anonymous volumes. The server's setting is not sent to agents |
 
 ---
 
@@ -383,6 +389,10 @@ The server marks an agent as disconnected when its gRPC stream ends. Disconnect 
 | `network` | Connection lost (EOF, timeout, reset, transport closed) |
 | `cert` | Permission denied or host not registered (certificate issue) |
 | `server` | Stream cancelled by server (e.g. host revoked or replaced) |
+
+### Keepalive
+
+Both ends send keepalive pings on a quiet connection and drop it after 40 seconds without an answer, so a network partition is noticed quickly. An agent pings that often only a server that says it accepts it; with an older server it pings every five minutes.
 
 ### Stale agent stream
 
