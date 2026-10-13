@@ -45,6 +45,15 @@ docker cp sentinel:/data/sentinel.db ./sentinel-backup.db
 - **2FA:** if you turned on 2FA before this release, your recovery codes are unusable. Turn 2FA off and on again to get working ones.
 - **`remove_volumes`** now means "start the updated container on fresh anonymous volumes", like `docker compose up -V`. Off (the default) keeps them, with their data.
 - A value saved on the Settings page now overrides the environment for image backup, remove volumes and the rollback policy.
+- **Single sign-on accounts are bound to the provider's issuer and subject.** Nothing links to an existing account by username on its own any more, so users who signed in with SSO under an older version are told "This account is not linked to your sign-in provider yet". Link them with **Allow SSO link** on the user list, from the **Account** page, or with `SENTINEL_OIDC_LINK_EXISTING=true` (skips admins and accounts with 2FA or a passkey). If your admins only ever used SSO, set `SENTINEL_OIDC_LINK_ADMIN=<username>` once and restart. See [Authentication and Security](Authentication-and-Security#linking-accounts).
+- **Keyless cosign verification needs a signer.** Set `cosign_identity` and `cosign_oidc_issuer` (or `SENTINEL_COSIGN_IDENTITY` and `SENTINEL_COSIGN_OIDC_ISSUER`), otherwise keyless checks fail. With verification on enforce and no cosign available (the official image has none), updates are now refused instead of going ahead unchecked.
+- **History is pruned after 90 days** (`SENTINEL_HISTORY_RETENTION_DAYS`, 0 keeps everything). Records of applied updates and rollbacks are kept.
+- **Behind a reverse proxy,** set `SENTINEL_TRUSTED_PROXIES` to the proxy's address so failed logins are counted per client.
+- **Enrolment tokens are longer:** they end with the fingerprint of the server's CA. Copy the whole token. Agents before v3.0.0 can use the new tokens.
+- **Cluster agents receive the server's settings** (image cleanup, image backup, hooks, dependency awareness). An agent's own environment wins. The server's Remove volumes setting is sent to agents only if **Remove volumes on agents too** is turned on (off by default). Lifecycle hooks now run on agents.
+- **Self-update works with published ports** (the Docker socket must be mounted in the Sentinel container).
+- **Unreadable environment values are logged** at start-up and the default is used. `SENTINEL_CLUSTER_PORT` is now honoured.
+- A container that had no hostname of its own gets a new one when updated (its own short ID), and compose `depends_on` dependents are restarted only with `restart: true`.
 
 ### 2.12.x
 
