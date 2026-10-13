@@ -6,7 +6,7 @@ Common uses: database backups, config validation, cache warming, conditional upd
 
 **Prerequisite:** Set `SENTINEL_HOOKS=true`, or turn on **Settings > Scanning > Lifecycle Hooks > Lifecycle hooks** in the web UI (the Lifecycle Hooks section is shown after **Show Advanced**). Once a toggle has been saved in the web UI, the saved value overrides the environment variable, including after restarts.
 
-Hooks run for standalone containers that Sentinel updates through its own Docker connection. They do not run for Swarm services or for containers on cluster agents. Hooks are not sent from the cluster server to agents.
+Hooks run for standalone containers that Sentinel updates through its own Docker connection. They do not run for Swarm services. For containers on cluster agents, the server sends its hooks setting and the hooks with the update request; see [Cluster Mode](Cluster-Mode#lifecycle-hooks-on-agents).
 
 ---
 
@@ -17,7 +17,7 @@ Hooks run for standalone containers that Sentinel updates through its own Docker
 | `pre-update` | After the snapshot, before the image backup and pull | Old (running) container | Yes |
 | `post-update` | After the new container passes validation | New container | No |
 
-The post-update hook runs before the finalise step (below), which recreates the container once more to remove the maintenance label. Anything the hook changes in the container's own filesystem is lost at that point, and the application restarts once more. Side effects outside the container, such as an API call or a file on a volume, are kept.
+The post-update hook runs in the container that stays, after the step that removes the maintenance label, so anything it changes inside the container is kept. Hooks declared as image labels run too.
 
 ---
 
@@ -36,22 +36,25 @@ The full update sequence, showing where hooks and Guardian integration fit:
                 as failed, send update_failed, stop
 4. Retag current image as backup (if image_backup enabled)
 5. Pull new image
-6. Stop old container
-7. Remove old container
-8. Create new container (with sentinel.maintenance=true, plus hook
-   labels if SENTINEL_HOOKS_WRITE_LABELS is on)
-9. Start new container
-10. Wait grace period
-11. Validate (running, not restarting, healthcheck passes)
-      Fail -> rollback to snapshot
-12. Run post-update hook (if configured)
+6. Rename old container to <name>-sentinel-old; create new container
+   under the real name while the old one still runs (with
+   sentinel.maintenance=true, plus hook labels if
+   SENTINEL_HOOKS_WRITE_LABELS is on)
+7. Stop old container, start new container
+8. Wait grace period
+9. Validate (running, not restarting, healthcheck passes; the wait
+   follows the container's healthcheck)
+      Fail -> remove new container, old one gets its name back and
+              starts again (rollback to snapshot)
+   Pass -> remove old container
+10. Finalise: recreate without sentinel.maintenance label
+11. Run post-update hook (if configured), in the container that stays
       Failure is logged but does not trigger rollback
-13. Finalise: recreate without sentinel.maintenance label
-14. Clear maintenance flag in store
-15. Record success, send notification
-16. Compose file sync (if enabled)
-17. Restart dependents (if dependency-aware)
-18. Clean up old image (if image cleanup enabled)
+12. Clear maintenance flag in store
+13. Record success, send notification
+14. Compose file sync (if enabled)
+15. Restart dependents (if dependency-aware)
+16. Clean up old image (if image cleanup enabled)
 ```
 
 An aborted pre-update is recorded as a failed update in the container's update history and sends the `update_failed` [notification](Notifications), as a failed validation does. Nothing has been changed yet, so there is nothing to roll back. The `update_started` notification has already been sent by the time the hook runs, so a skip with exit 75 is not followed by any other notification and leaves no history record.
@@ -231,8 +234,8 @@ If a finalise failure leaves the label on the container, Guardian will continue 
 
 When an update fails validation or the new container fails to start, Sentinel rolls back automatically:
 
-1. Stop and remove the failed new container
-2. Recreate the old container from the pre-update snapshot
+1. Remove the failed new container (if the daemon will not remove it, it is renamed `<name>-sentinel-failed` with its restart policy off and removed later)
+2. Give the old container its name back (it is kept under `<name>-sentinel-old` until the new one validates)
 3. Start the old container
 4. Clear the maintenance flag
 5. Optionally change the container's policy (if `SENTINEL_ROLLBACK_POLICY` is set to `manual` or `pinned`) to prevent the next scan from retrying the same broken update
