@@ -122,8 +122,22 @@ On versions before v2.12, approving a container update from the queue page could
 2. Check whether the scheduler is paused (**Settings > Scanning**).
 3. Check container name filters (**Settings > Scanning > Filters**).
 4. For `:latest` tags: verify `SENTINEL_LATEST_AUTO_UPDATE=true`.
-5. Verify registry credentials if using a private registry.
-6. Check the activity log for errors.
+5. Verify registry credentials if using a private registry. Stored logins are sent to Docker for pulls, so no `docker login` is needed on the host.
+6. An update that was tried and rolled back is not tried again under auto policy until a newer version or a different image digest appears. Manual containers still see the update.
+7. With signature verification on enforce and no cosign available, every update is refused and recorded as failed. See [Configuration Reference](Configuration-Reference#signature-verification).
+8. Check the activity log for errors.
+
+### An update is stuck or "unfinished"
+
+Sentinel keeps a journal of every container it is replacing and retries anything unfinished at each scan. After three failed attempts it tells you to check the containers by hand. Leave exactly one working container under the real name (a leftover `<name>-sentinel-old` or `<name>-sentinel-failed` can be removed), then discard the record with `DELETE /api/swaps/{name}` (add `?host=<hostID>` for a container on an agent). See [REST API Reference](REST-API-Reference#unfinished-updates).
+
+### SSO: "This account is not linked to your sign-in provider yet"
+
+Accounts are bound to the provider's issuer and subject. See [Authentication and Security](Authentication-and-Security#linking-accounts) for the ways to link an account.
+
+### Locked out behind a reverse proxy
+
+If failed logins from one client block everyone, Sentinel is seeing the proxy's address for every client. Set `SENTINEL_TRUSTED_PROXIES`.
 
 ### Rollback not available
 

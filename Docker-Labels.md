@@ -11,8 +11,9 @@ Sentinel reads Docker labels prefixed with `sentinel.` to configure per-containe
 | `sentinel.policy` | `auto`, `manual`, `pinned` | Value of `SENTINEL_DEFAULT_POLICY` (default: `manual`) | Update policy for this container |
 | `sentinel.self` | `true` | _(absent)_ | Marks the Sentinel container itself. Updates are always queued, never auto-applied. Required for self-update via the dashboard |
 | `sentinel.maintenance` | `true` | _(absent)_ | Set automatically during updates; removed when complete. Docker-Guardian reads this to skip containers mid-update. Do not set manually |
+| `sentinel.verify` | `enforce`, `warn`, `disabled` | Global mode | Signature verification mode for this container or Swarm service. Wins over the global mode, and is honoured when the global mode is disabled |
 | `sentinel.swap` | _(internal)_ | _(absent)_ | Set automatically on the replacement container while Sentinel updates a container, so it can recognise its own replacement after a crash. Safe to ignore; do not set manually |
-| `sentinel.helper` | `true` | _(absent)_ | Set on the ephemeral helper container during self-update. Managed automatically |
+| `sentinel.helper` | `true` | _(absent)_ | Set on the short-lived helper container during self-update. Managed automatically |
 | `sentinel.schedule` | Cron expression (5-field) | _(absent)_ | Per-container scan schedule. Container is only checked when the cron fires. Standard format: `min hour dom month dow` |
 | `sentinel.delay` | Duration (`1h`, `30m`, `7d`) | `0` (immediate) | Minimum time an update must be known before it is auto-applied. Prevents reacting to images that are republished or yanked shortly after release |
 | `sentinel.grace-period` | Duration (`10s`, `5m`) | Global `SENTINEL_GRACE_PERIOD` (default: `10s`) | How long to wait after starting the new container before validating it. Capped at 1 hour |
