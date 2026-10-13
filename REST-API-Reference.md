@@ -287,7 +287,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" \
 
 ### POST /api/self-update
 
-Triggers a self-update via an ephemeral helper container. Sentinel will restart.
+Triggers a self-update via a short-lived helper container started from the image the running instance uses. It works when Sentinel publishes a host port, provided the Docker socket is mounted. Sentinel will restart.
 
 ```bash
 curl -X POST -H "Authorization: Bearer $TOKEN" \
@@ -569,6 +569,7 @@ All setting modification endpoints accept JSON request bodies and require `setti
 | `POST` | `/api/settings/update-delay` | `{"delay": "1h"}` | Delay before applying updates |
 | `POST` | `/api/settings/show-stopped` | `{"enabled": true}` | Show stopped containers on dashboard |
 | `POST` | `/api/settings/remove-volumes` | `{"enabled": true}` | Start the recreated container on fresh anonymous volumes (`docker compose up -V`) |
+| `POST` | `/api/settings/history-retention` | `{"days": 90}` | Days of history and activity log to keep (0 to 3650; 0 keeps everything). Overrides `SENTINEL_HISTORY_RETENTION_DAYS` |
 | `POST` | `/api/settings/scan-concurrency` | `{"concurrency": 4}` | Concurrent registry checks |
 | `POST` | `/api/settings/maintenance-window` | `{"window": "..."}` | Maintenance window |
 | `POST` | `/api/settings/stack-order` | `{"order": ["a", "b"]}` | Dashboard stack display order |
@@ -899,6 +900,8 @@ curl -X DELETE -H "Authorization: Bearer $TOKEN" \
 
 Leave exactly one working container under `{name}` before discarding the record. There is no dashboard button for this yet.
 
+For a container on a cluster agent, add `?host=<hostID>`: the server asks that agent to discard its record. The response then carries `"host"` too. With `?host=`, `409` also means cluster mode is off, and `501` means the agent is older than v3.0.0 and cannot do this. A failure reaching the agent returns `502`.
+
 ---
 
 ## Cluster
@@ -911,9 +914,10 @@ All cluster endpoints require `settings.modify` permission.
 | `POST` | `/api/cluster/enroll-token` | Generate enrolment token |
 | `DELETE` | `/api/cluster/hosts/{id}` | Remove a host |
 | `POST` | `/api/cluster/hosts/{id}/revoke` | Revoke a host's certificate |
-| `POST` | `/api/cluster/hosts/{id}/pause` | Pause a host |
+| `POST` | `/api/cluster/hosts/{id}/pause` | Pause a host: no new updates from any path (a rollback still goes through) |
+| `POST` | `/api/cluster/hosts/{id}/resume` | Resume a paused host |
 | `GET` | `/api/settings/cluster` | Get cluster settings |
-| `POST` | `/api/settings/cluster` | Save cluster settings |
+| `POST` | `/api/settings/cluster` | Save cluster settings (`enabled`, `port`, `grace_period`, `remote_policy`, `auto_update_agents`, `advertise_addr`, `remove_volumes_agents`) |
 
 ### POST /api/cluster/enroll-token
 
@@ -929,6 +933,15 @@ curl -X POST -H "Authorization: Bearer $TOKEN" \
 ---
 
 ## Connectors
+
+### Cloud Registry Logins
+
+| Method | Path | Permission | Description |
+|---|---|---|---|
+| `GET` | `/api/settings/cloud-auth` | `settings.view` | Each provider (`ecr`, `acr`, `gcr`) with its plain fields; secrets are never returned, only a `<field>_set` flag |
+| `POST` | `/api/settings/cloud-auth` | `settings.modify` | Save providers. A provider set to `null` is cleared; a secret left blank keeps the stored one |
+
+Fields: `ecr` takes `region`, `access_key`, `secret_key` (and optionally `account_id`); `acr` takes `tenant_id`, `client_id`, `client_secret`, `login_server`; `gcr` takes `service_account_json`.
 
 ### Nginx Proxy Manager
 
