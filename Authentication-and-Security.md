@@ -46,7 +46,7 @@ Time-based one-time passwords using the standard TOTP algorithm (RFC 6238). Comp
 2. Sentinel generates a secret and displays a QR code.
 3. Scan the QR code with your authenticator app.
 4. Enter a valid 6-digit code to confirm. 2FA is not active until this step completes.
-5. Save the 8 recovery codes shown. Each code is single-use. Recovery codes are stored as SHA-256 hashes.
+5. Save the 8 recovery codes shown. Each code is single-use. Recovery codes are stored as SHA-256 hashes and shown in plain text once. If you turned on 2FA before v3.0.0, your recovery codes are unusable: turn 2FA off and on again to get working ones.
 
 ### Login with 2FA
 
@@ -113,12 +113,29 @@ OIDC is configured from the web UI at **Settings > Security > OIDC**, or via the
 3. Browser redirects to the identity provider's authorization endpoint with the state, nonce, and PKCE code challenge.
 4. After authentication, the provider redirects back with an authorization code.
 5. Sentinel exchanges the code for an ID token using the PKCE verifier, then validates the nonce claim with constant-time comparison.
-6. Claims are extracted (`preferred_username`, `email`, `name`). If the username matches an existing local account, a session is created.
-7. If no match exists and auto-create is enabled, a new user is created with the configured default role.
+6. Claims are extracted (`preferred_username`, `email`, `name`). Sentinel matches the login to a local account on the provider's **issuer and subject** only. If the account is linked to that pair, a session is created.
+7. If no account is linked and auto-create is enabled, a new user is created with the configured default role, linked to that identity.
+8. A new identity whose username clashes with an account it is not linked to is refused with a clear message. It is never logged in as that account.
 
 OIDC users are assigned a random password (they authenticate via the identity provider, not via the Sentinel login form).
 
 The nonce and PKCE protections are automatic - no additional configuration is required. They guard against replay attacks and authorization code interception respectively.
+
+### Linking Accounts
+
+Accounts are bound to the identity provider's issuer and subject. Nothing links to an existing account by username on its own, so someone who can choose their username at the provider cannot take over a local account.
+
+After upgrading to v3.0.0, a user who signed in with SSO under an older version is told "This account is not linked to your sign-in provider yet". Use one of these:
+
+| Route | How |
+|-------|-----|
+| Account page | The user signs in with their password and links their SSO identity from the **Account** page. |
+| Allow SSO link | An administrator clicks **Allow SSO link** on the user list. The next SSO login with that username links the account, once, within 24 hours. Both steps are written to the activity log. |
+| Link existing accounts | Set `SENTINEL_OIDC_LINK_EXISTING=true` (or the matching toggle in Settings, which wins over the variable). Unlinked non-admin accounts are then linked by username. Admin accounts, and accounts with 2FA or a passkey, are never linked this way. |
+
+An administrator can also remove a user's link from the user list.
+
+**Recovery when only SSO was ever used:** if your admins signed in only with SSO, their passwords are unknown and none of the routes above works. Set `SENTINEL_OIDC_LINK_ADMIN=<username>` and restart. The next SSO login with that username links that one account (admin or not), once. Sentinel logs a warning and writes the activity log, and remembers the variable has been used for that account. Remove the variable afterwards.
 
 ### Requested Scopes
 
@@ -133,6 +150,9 @@ The nonce and PKCE protections are automatic - no additional configuration is re
 | `GET` | `/api/auth/oidc/callback` | Handle IdP redirect |
 | `GET` | `/api/settings/oidc` | Read OIDC settings (admin) |
 | `POST` | `/api/settings/oidc` | Save OIDC settings (admin) |
+| `POST` | `/api/auth/oidc/link` | Start linking the signed-in user's account to their SSO identity |
+| `POST` | `/api/auth/users/{id}/oidc-allow-link` | Allow the next SSO login with that username to link the account (admin, 24 hours, once) |
+| `POST` | `/api/auth/users/{id}/oidc-unlink` | Remove a user's SSO link (admin) |
 
 ---
 
@@ -266,7 +286,11 @@ Login attempts are rate-limited per IP address.
 
 After 5 failed attempts from an IP within a 5-minute window, further attempts are rejected. After 10 consecutive failures on a specific account, that account is locked for 30 minutes regardless of IP.
 
-Successful login resets both the IP rate limit counter and the account failure counter.
+Entering the correct password does not by itself reset the IP rate limit, so a password holder does not get unlimited 2FA guesses. When an account lockout expires, its failure count starts again from zero. A 2FA code is accepted once, and a pending 2FA sign-in is thrown away after five wrong codes. Request bodies are capped at 64 KB on the public sign-in endpoints and 8 MB elsewhere.
+
+### Behind a reverse proxy
+
+Every client behind a proxy shares the proxy's address, so five failed logins from one attacker would block sign-in for everyone. Set `SENTINEL_TRUSTED_PROXIES` to the proxy's IP or CIDR range (comma separated, for example `192.0.2.10,198.51.100.0/24`) and Sentinel takes the client address from `X-Forwarded-For`. With it unset nothing changes.
 
 ---
 
