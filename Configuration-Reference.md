@@ -2,6 +2,8 @@
 
 All configuration is via environment variables. Most settings can also be changed at runtime through the web UI (Settings page), in which case the DB-stored value takes precedence over the env var after the first change.
 
+**Unreadable values.** A variable that is set but cannot be parsed (for example `SENTINEL_POLL_INTERVAL=86400`, or `SENTINEL_WEB_ENABLED=maybe`) falls back to its default, and Sentinel logs an error at start-up naming the variable, the value it could not read and the default in use. Values of tokens, passwords, secrets, keys and URLs with credentials are never logged. Booleans accept `true`, `false`, `yes`, `no`, `on` and `off`.
+
 **Saved settings win.** For image backup, remove volumes and the rollback policy, a value saved on the Settings page overrides the environment variable (`SENTINEL_IMAGE_BACKUP`, `SENTINEL_REMOVE_VOLUMES`, `SENTINEL_ROLLBACK_POLICY`), at startup and as soon as it is saved. With nothing saved, the environment value applies. Settings shows the value in effect and whether it comes from the saved setting or the environment; `GET /api/settings` reports the same in its `<key>_source` fields.
 
 If you still set `SENTINEL_PORTAINER_URL` or `SENTINEL_PORTAINER_TOKEN`, Sentinel ignores them and logs a warning (the Portainer connector was removed in v3.0.0).
@@ -18,6 +20,7 @@ If you still set `SENTINEL_PORTAINER_URL` or `SENTINEL_PORTAINER_TOKEN`, Sentine
 | `SENTINEL_IMAGE_CLEANUP` | `true` | Remove old images after successful updates |
 | `SENTINEL_IMAGE_BACKUP` | `false` | Tag old images before removal for rollback recovery. A value saved on the Settings page overrides this |
 | `SENTINEL_SHOW_STOPPED` | `false` | Include stopped containers in the dashboard |
+| `SENTINEL_HISTORY_RETENTION_DAYS` | `90` | Days of update history and activity log to keep. `0` keeps everything. Records of applied updates and rollbacks are never pruned. Pruning runs daily and at start-up. A value saved in **Settings > System Settings** (`history_retention_days`) wins |
 | `SENTINEL_REMOVE_VOLUMES` | `false` | Works like `docker compose up -V`: the updated container starts on fresh, empty anonymous volumes, and the old ones are deleted with the old container once the new one passes validation. Off keeps the old anonymous volumes and their data. Named volumes and bind mounts are never touched. A value saved on the Settings page overrides this. Agents read their own `SENTINEL_REMOVE_VOLUMES`; the server's setting does not reach them |
 | `SENTINEL_DEPS` | `true` | Dependency-aware updates (respects container links and depends_on ordering). Compose `depends_on` dependents are restarted after their dependency is updated only when the entry has `restart: true` |
 | `SENTINEL_HOST` | _(auto-detected)_ | Docker host IP or hostname, used for port links in the dashboard |
@@ -37,7 +40,7 @@ If you still set `SENTINEL_PORTAINER_URL` or `SENTINEL_PORTAINER_TOKEN`, Sentine
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `SENTINEL_WEB_ENABLED` | `true` | Enable the web dashboard and REST API |
+| `SENTINEL_WEB_ENABLED` | `true` | Enable the web dashboard and REST API. With `false` the daily digest still runs, and a fresh install skips the setup wizard and takes the `SENTINEL_MODE` role (server if unset). Also honoured on agents |
 | `SENTINEL_WEB_PORT` | `8080` | Port for the web server |
 
 ## Authentication
@@ -47,6 +50,9 @@ If you still set `SENTINEL_PORTAINER_URL` or `SENTINEL_PORTAINER_TOKEN`, Sentine
 | `SENTINEL_AUTH_ENABLED` | _(nil; DB default: true)_ | Enable authentication. When unset, uses the DB-stored value (true on fresh installs) |
 | `SENTINEL_SESSION_EXPIRY` | `720h` (30 days) | Session cookie lifetime |
 | `SENTINEL_COOKIE_SECURE` | `true` | Set the `Secure` flag on session cookies. Disable if not using HTTPS |
+| `SENTINEL_TRUSTED_PROXIES` | _(empty)_ | Reverse proxy IPs or CIDR ranges (comma separated). When set, the client address is taken from `X-Forwarded-For`, so one attacker's failed logins do not block everyone behind the proxy |
+| `SENTINEL_OIDC_LINK_EXISTING` | `false` | Link unlinked non-admin accounts to a single sign-on identity by username. Skips admin accounts and accounts with 2FA or a passkey. A saved Settings toggle wins. See [Authentication and Security](Authentication-and-Security#linking-accounts) |
+| `SENTINEL_OIDC_LINK_ADMIN` | _(empty)_ | One-shot recovery: the next SSO login with this username links that one account, admin or not. Remove it afterwards |
 
 ## TLS
 
@@ -100,6 +106,22 @@ Additional notification providers (Slack, Discord, Ntfy, Telegram, Pushover, Ema
 | `SENTINEL_NPM_URL` | _(empty)_ | Nginx Proxy Manager API URL |
 | `SENTINEL_NPM_EMAIL` | _(empty)_ | NPM login email |
 | `SENTINEL_NPM_PASSWORD` | _(empty)_ | NPM login password |
+
+## Signature Verification
+
+Sentinel can check image signatures with cosign before an update. Choose the mode in **Settings > Signature Verification**: disabled, warn (log the failure and update) or enforce (refuse the update). A `sentinel.verify` label on a container, or on a Swarm service, wins over the global mode. A mode saved in Settings applies without a restart. Updates sent to cluster agents are checked on the server first.
+
+Updates check the digest they pulled, in the image's own repository. The official Sentinel image does not include cosign, so mount it and set the cosign path, or leave verification disabled. With enforce and no cosign available, every update is refused and recorded as failed ("signature verification is set to enforce but cosign is not available"), a scan sends one notification for them, and start-up logs a warning. Warn mode still updates and logs each one. Settings warns when cosign is not found at the configured path.
+
+**Keyless verification** checks the signer's certificate identity and OIDC issuer, so you must set the expected signer. Without them keyless checks fail.
+
+| Variable | Setting | Description |
+|----------|---------|-------------|
+| `SENTINEL_COSIGN_IDENTITY` | `cosign_identity` | Expected certificate identity (signer) |
+| `SENTINEL_COSIGN_OIDC_ISSUER` | `cosign_oidc_issuer` | Expected OIDC issuer |
+| `SENTINEL_COSIGN_IDENTITY_REGEXP` | `cosign_identity_regexp` | `true` to match both as regular expressions instead of exactly |
+
+A saved setting wins over the variable. These apply without a restart; switching keyless on or off, the key path and the cosign path still need one.
 
 ## Lifecycle Hooks
 
