@@ -2,6 +2,10 @@
 
 All configuration is via environment variables. Most settings can also be changed at runtime through the web UI (Settings page), in which case the DB-stored value takes precedence over the env var after the first change.
 
+**Saved settings win.** For image backup, remove volumes and the rollback policy, a value saved on the Settings page overrides the environment variable (`SENTINEL_IMAGE_BACKUP`, `SENTINEL_REMOVE_VOLUMES`, `SENTINEL_ROLLBACK_POLICY`), at startup and as soon as it is saved. With nothing saved, the environment value applies. Settings shows the value in effect and whether it comes from the saved setting or the environment; `GET /api/settings` reports the same in its `<key>_source` fields.
+
+If you still set `SENTINEL_PORTAINER_URL` or `SENTINEL_PORTAINER_TOKEN`, Sentinel ignores them and logs a warning (the Portainer connector was removed in v2.17.0).
+
 ## Core
 
 | Variable | Default | Description |
@@ -12,10 +16,10 @@ All configuration is via environment variables. Most settings can also be change
 | `SENTINEL_DEFAULT_POLICY` | `manual` | Default update policy for containers without a `sentinel.policy` label. One of: `auto`, `manual`, `pinned` |
 | `SENTINEL_LATEST_AUTO_UPDATE` | `false` | Auto-update containers using `:latest` tag regardless of default policy |
 | `SENTINEL_IMAGE_CLEANUP` | `true` | Remove old images after successful updates |
-| `SENTINEL_IMAGE_BACKUP` | `false` | Tag old images before removal for rollback recovery |
+| `SENTINEL_IMAGE_BACKUP` | `false` | Tag old images before removal for rollback recovery. A value saved on the Settings page overrides this |
 | `SENTINEL_SHOW_STOPPED` | `false` | Include stopped containers in the dashboard |
-| `SENTINEL_REMOVE_VOLUMES` | `false` | Remove anonymous volumes when replacing containers |
-| `SENTINEL_DEPS` | `true` | Dependency-aware updates (respects container links and depends_on ordering) |
+| `SENTINEL_REMOVE_VOLUMES` | `false` | Works like `docker compose up -V`: the updated container starts on fresh, empty anonymous volumes, and the old ones are deleted with the old container once the new one passes validation. Off keeps the old anonymous volumes and their data. Named volumes and bind mounts are never touched. A value saved on the Settings page overrides this. Agents read their own `SENTINEL_REMOVE_VOLUMES`; the server's setting does not reach them |
+| `SENTINEL_DEPS` | `true` | Dependency-aware updates (respects container links and depends_on ordering). Compose `depends_on` dependents are restarted after their dependency is updated only when the entry has `restart: true` |
 | `SENTINEL_HOST` | _(auto-detected)_ | Docker host IP or hostname, used for port links in the dashboard |
 
 ## Polling and Scheduling
@@ -27,7 +31,7 @@ All configuration is via environment variables. Most settings can also be change
 | `SENTINEL_SCHEDULE` | _(empty)_ | Global cron expression for scan scheduling (overrides poll interval when set) |
 | `SENTINEL_MAINTENANCE_WINDOW` | _(empty)_ | Time-range expression restricting when auto-updates can run. Daily: `02:00-06:00`. Weekly: `Sun 02:00-Sun 06:00`. Multiple windows: comma-separated |
 | `SENTINEL_SCAN_CONCURRENCY` | `1` | Number of parallel registry checks per scan cycle (max 50) |
-| `SENTINEL_ROLLBACK_POLICY` | _(empty)_ | Policy applied to a container after automatic rollback. One of: `manual`, `pinned`, or empty (keep current) |
+| `SENTINEL_ROLLBACK_POLICY` | _(empty)_ | Policy applied to a container after automatic rollback. One of: `manual`, `pinned`, or empty (keep current). A value saved on the Settings page overrides this, including a saved "No change" |
 
 ## Web Dashboard
 
@@ -93,8 +97,6 @@ Additional notification providers (Slack, Discord, Ntfy, Telegram, Pushover, Ema
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `SENTINEL_PORTAINER_URL` | _(empty)_ | Portainer API URL (e.g. `https://portainer.example.com:9443`) |
-| `SENTINEL_PORTAINER_TOKEN` | _(empty)_ | Portainer API token for container metadata enrichment |
 | `SENTINEL_NPM_URL` | _(empty)_ | Nginx Proxy Manager API URL |
 | `SENTINEL_NPM_EMAIL` | _(empty)_ | NPM login email |
 | `SENTINEL_NPM_PASSWORD` | _(empty)_ | NPM login password |
