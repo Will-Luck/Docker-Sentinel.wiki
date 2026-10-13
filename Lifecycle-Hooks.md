@@ -6,7 +6,7 @@ Common uses: database backups, config validation, cache warming, conditional upd
 
 **Prerequisite:** Set `SENTINEL_HOOKS=true`, or turn on **Settings > Scanning > Lifecycle Hooks > Lifecycle hooks** in the web UI (the Lifecycle Hooks section is shown after **Show Advanced**). Once a toggle has been saved in the web UI, the saved value overrides the environment variable, including after restarts.
 
-Hooks run for standalone containers that Sentinel updates through its own Docker connection. They do not run for Swarm services, containers updated through Portainer, or containers on cluster agents.
+Hooks run for standalone containers that Sentinel updates through its own Docker connection. They do not run for Swarm services or for containers on cluster agents. Hooks are not sent from the cluster server to agents.
 
 ---
 

@@ -4,8 +4,6 @@ A container update orchestrator with a web dashboard, written in Go. Monitors Do
 
 ### Recent Highlights (v2.12.x)
 
-- **Multi-instance Portainer support** - one Sentinel instance can monitor containers across multiple Portainer servers
-- **Engine ID deduplication** - automatically detects and prevents duplicate scanning when the same Docker host is reachable via multiple Portainer endpoints
 - **Enhanced cluster mode** - `SENTINEL_CLUSTER_ADVERTISE` for multi-network TLS cert SANs, plus actionable CA mismatch guidance
 - **Security hardening** - webhook secrets moved to headers, OIDC nonce + PKCE, CSRF-protected logout
 - **Maintenance windows** - `SENTINEL_MAINTENANCE_WINDOW` restricts auto-updates to a specific time range
@@ -16,7 +14,7 @@ A container update orchestrator with a web dashboard, written in Go. Monitors Do
 2. **Check** registries for new digests (mutable tags) or semver tags
 3. **Queue** updates (auto-policy proceeds immediately; manual-policy waits for approval)
 4. **Snapshot** the full container config, then pull the new image
-5. **Update** the container: stop, remove, recreate with identical config, start
+5. **Update** the container: stop, remove, recreate with identical config (the old container is kept until the new one passes validation), start
 6. **Validate** after the grace period and rollback from the snapshot if unhealthy
 
 ## Wiki Pages

@@ -18,7 +18,7 @@
 | Container stuck in "updating"        | Restart Sentinel; maintenance labels clear on the next scan          |
 | Dashboard stuck on "Updating" after queue approval | Upgrade to v2.12+; SSE reconnect now catches up stale badges  |
 | Cluster CA mismatch                  | Re-enrol the agent: stop, delete cluster data dir, restart with new token |
-| Portainer duplicate containers       | Engine ID dedup handles this automatically in v2.12+                 |
+| Duplicate containers on the Cluster page | The same Docker engine is enrolled twice; see Duplicate engines  |
 | CSRF errors                          | Send `sentinel_csrf` cookie value as `X-CSRF-Token` header           |
 
 ---
@@ -102,13 +102,11 @@ server CA mismatch -- the server's TLS certificate has changed since this agent 
 
 The agent will re-enrol and receive a certificate signed by the server's current CA. The error is logged once per agent lifecycle to prevent log spam.
 
-### Portainer Engine ID duplicates
+### Duplicate engines
 
-If the same Docker host is monitored by multiple sources (local socket, a Portainer endpoint, and a cluster agent), containers may appear duplicated in the dashboard.
+If the same Docker host is reachable through more than one source (the local socket and a cluster agent, or two agents enrolled from the same host), containers appear twice in the dashboard and approvals can race.
 
-From v2.12 onwards, Sentinel collects the Docker Engine ID from each source and compares them automatically. When two sources share the same Engine ID, the Portainer endpoint is flagged and excluded from scans. A `source_overlap` event appears in the SSE stream and the activity log.
-
-No manual action is needed. If you see duplicate containers on older versions, check whether a Portainer endpoint is pointing at the same Docker host that Sentinel already monitors locally or via a cluster agent.
+From v2.17.0 the server logs a warning naming both hosts, and the Cluster page shows a warning on the host card. Sentinel does not remove either host. Remove the extra host from the **Cluster** page (or stop the agent running on the same host as the server).
 
 ### Dashboard stuck on "Updating" after queue approval
 

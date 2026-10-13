@@ -207,9 +207,7 @@ Click **Generate Token** to produce a one-time enrolment token for a new Agent.
 
 ![Connectors NPM](images/connectors.png)
 
-Portainer and Nginx Proxy Manager integrations. Configure URLs and credentials to enable port-to-URL mapping and proxy host management from within Sentinel.
-
-![Connectors Portainer](images/connectors-portainer.png)
+Nginx Proxy Manager integration. Configure the URL and credentials to enable port-to-URL mapping and proxy host management from within Sentinel.
 
 ### Swarm Services
 
