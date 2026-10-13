@@ -174,7 +174,7 @@ Controls how often notifications fire per container. The global default applies 
 | Mode | Behaviour |
 |------|-----------|
 | Immediate + summary | Alert when an update is detected; include in digest. Deduplication prevents re-alerting for the same version. |
-| Every scan | Alert every scan an update is found, even if already notified. No digest. |
+| Every scan | Alert on every scan that finds the update, even if already notified. These containers are left out of the scheduled digest. |
 | Summary only | No immediate alerts. Include in the daily digest only. |
 | Silent | No notifications for this container. |
 
@@ -191,6 +191,8 @@ Consolidated report of all pending updates sent at a scheduled time.
 | Enabled | false | Toggle digest delivery |
 | Time | 09:00 | Local time of day for delivery |
 | Frequency | Daily | How often the digest fires |
+
+The digest and batched summaries list every container (MQTT payloads carry a `container_names` list). The digest runs even with `SENTINEL_WEB_ENABLED=false`, so containers in digest-only mode still produce notifications on a headless install.
 
 Trigger a digest immediately:
 
@@ -220,7 +222,7 @@ DELETE /api/notify-states
 
 ## Notification Templates
 
-Notification messages support Go `text/template` syntax. Custom templates can be set per event type. When no custom template is defined, the default format is used.
+Notification messages support Go `text/template` syntax. Custom templates can be set per event type. When no custom template is defined, the default format is used. A saved template is used by every provider; a template that fails to run falls back to the built-in text. Telegram shows a custom template as plain code text, and Discord puts it in the embed description.
 
 ### Available Template Variables
 
@@ -237,6 +239,7 @@ Notification messages support Go `text/template` syntax. Custom templates can be
 | `{{.Title}}` | Human-readable title |
 | `{{.Emoji}}` | Event emoji |
 | `{{.Severity}}` | Event severity level |
+| `{{.ContainerNames}}` | All container names, for digests and batched summaries |
 
 Preview a template with sample data:
 
