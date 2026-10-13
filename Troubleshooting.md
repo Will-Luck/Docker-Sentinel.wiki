@@ -106,7 +106,7 @@ The agent will re-enrol and receive a certificate signed by the server's current
 
 If the same Docker host is reachable through more than one source (the local socket and a cluster agent, or two agents enrolled from the same host), containers appear twice in the dashboard and approvals can race.
 
-From v2.17.0 the server logs a warning naming both hosts, and the Cluster page shows a warning on the host card. Sentinel does not remove either host. Remove the extra host from the **Cluster** page (or stop the agent running on the same host as the server).
+From v3.0.0 the server logs a warning naming both hosts, and the Cluster page shows a warning on the host card. Sentinel does not remove either host. Remove the extra host from the **Cluster** page (or stop the agent running on the same host as the server).
 
 ### Dashboard stuck on "Updating" after queue approval
 

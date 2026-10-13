@@ -176,8 +176,8 @@ docker run -d \
 
 An agent certificate lasts a year. Once less than a third of its life is left, the agent asks the server for a new one over its live connection and switches to it. The server keeps the old certificate valid until the agent connects with the new one. The server also renews its own certificate before it expires.
 
-- Agents ask only a server that says it renews safely. A v2.17.0 agent keeps its working certificate (and logs a warning) when its server is older, so **upgrade the server before the agents**.
-- Agents older than v2.17.0 do not renew. Update them before their first year is up; with **Auto-update agents** on, the server does this for you.
+- Agents ask only a server that says it renews safely. A v3.0.0 agent keeps its working certificate (and logs a warning) when its server is older, so **upgrade the server before the agents**.
+- Agents older than v3.0.0 do not renew. Update them before their first year is up; with **Auto-update agents** on, the server does this for you.
 - The server signs a renewal only for a new ECDSA P-256 or P-384 key, at most once per host every five minutes.
 - Certificates are valid from 24 hours back, so an agent whose clock runs behind the server can still connect. An expired or not-yet-valid certificate gets its own explanation in the agent log, pointing at the clocks where that is the cause.
 
@@ -231,7 +231,7 @@ This can also be configured at runtime via **Settings > Cluster** in the web UI 
 
 Each Docker daemon has a unique Engine ID, which each agent reports in its heartbeat. If the same Docker engine is enrolled as more than one host (for example an agent installed twice on one machine), its containers are counted twice and approvals can race.
 
-From v2.17.0 the server logs a warning naming both hosts, and the Cluster page shows a warning on the host card. Sentinel does not remove either host: remove the duplicate yourself.
+From v3.0.0 the server logs a warning naming both hosts, and the Cluster page shows a warning on the host card. Sentinel does not remove either host: remove the duplicate yourself.
 
 ---
 

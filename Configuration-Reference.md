@@ -4,7 +4,7 @@ All configuration is via environment variables. Most settings can also be change
 
 **Saved settings win.** For image backup, remove volumes and the rollback policy, a value saved on the Settings page overrides the environment variable (`SENTINEL_IMAGE_BACKUP`, `SENTINEL_REMOVE_VOLUMES`, `SENTINEL_ROLLBACK_POLICY`), at startup and as soon as it is saved. With nothing saved, the environment value applies. Settings shows the value in effect and whether it comes from the saved setting or the environment; `GET /api/settings` reports the same in its `<key>_source` fields.
 
-If you still set `SENTINEL_PORTAINER_URL` or `SENTINEL_PORTAINER_TOKEN`, Sentinel ignores them and logs a warning (the Portainer connector was removed in v2.17.0).
+If you still set `SENTINEL_PORTAINER_URL` or `SENTINEL_PORTAINER_TOKEN`, Sentinel ignores them and logs a warning (the Portainer connector was removed in v3.0.0).
 
 ## Core
 
