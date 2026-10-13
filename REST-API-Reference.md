@@ -427,6 +427,8 @@ curl -X POST -H "Authorization: Bearer $TOKEN" \
 
 Supports two modes: **preview** (default) shows what would change, **confirm** applies the changes. Self-protected containers are blocked.
 
+Name the containers with either `containers`, a list of bare names, or `targets`, a list of `{name, host}` pairs where an empty `host` means this instance. Use `targets` in cluster mode so a container on an agent host is not confused with a container of the same name on the server.
+
 Preview:
 
 ```bash
@@ -443,6 +445,15 @@ curl -X POST -H "Authorization: Bearer $TOKEN" \
   "blocked": [],
   "unchanged": [{"name": "redis", "reason": "already pinned"}]
 }
+```
+
+Targeting containers by host:
+
+```bash
+curl -X POST -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"targets": [{"name": "nginx", "host": ""}, {"name": "nginx", "host": "host-id-1"}], "policy": "pinned"}' \
+  http://localhost:8080/api/bulk/policy
 ```
 
 Confirm:
@@ -479,6 +490,10 @@ curl -X POST -H "Authorization: Bearer $TOKEN" \
 ### GET /api/settings
 
 Returns all configuration values merged from environment variables and runtime overrides stored in BoltDB. The toggle keys `hooks_enabled`, `hooks_write_labels`, `image_cleanup`, `dependency_aware` and `latest_auto_update` are always present and report the value in effect.
+
+Credentials are never returned. The OIDC client secret, the Nginx Proxy Manager password, the inbound webhook secret and the agent enrolment token are left out; for each one that is configured the response carries `<key>_set: "true"` instead. URL values lose any embedded credentials, and the webhook and Gotify URLs keep only their scheme and host.
+
+`image_backup`, `remove_volumes` and `rollback_policy` report the value in effect, with a matching `<key>_source` field set to `saved` (a value saved on the Settings page) or `env` (the environment variable). A saved value overrides the environment.
 
 ```bash
 curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/settings
@@ -553,7 +568,7 @@ All setting modification endpoints accept JSON request bodies and require `setti
 | `POST` | `/api/settings/pull-only` | `{"enabled": true}` | Pull-only mode (no recreate) |
 | `POST` | `/api/settings/update-delay` | `{"delay": "1h"}` | Delay before applying updates |
 | `POST` | `/api/settings/show-stopped` | `{"enabled": true}` | Show stopped containers on dashboard |
-| `POST` | `/api/settings/remove-volumes` | `{"enabled": true}` | Remove volumes on container recreate |
+| `POST` | `/api/settings/remove-volumes` | `{"enabled": true}` | Start the recreated container on fresh anonymous volumes (`docker compose up -V`) |
 | `POST` | `/api/settings/scan-concurrency` | `{"concurrency": 4}` | Concurrent registry checks |
 | `POST` | `/api/settings/maintenance-window` | `{"window": "..."}` | Maintenance window |
 | `POST` | `/api/settings/stack-order` | `{"order": ["a", "b"]}` | Dashboard stack display order |
@@ -858,6 +873,34 @@ Maximum 100 replicas. Scaling to 0 saves the previous count so "scale up" can re
 
 ---
 
+## Unfinished Updates
+
+Sentinel keeps a journal of each container it is replacing, and retries anything unfinished at every scan. After three failed attempts it tells you to check the containers by hand. Once you have, discard the record:
+
+| Method | Path | Permission | Description |
+|---|---|---|---|
+| `DELETE` | `/api/swaps/{name}` | `settings.modify` (admin) | Discard the record of an unfinished update |
+
+```bash
+curl -X DELETE -H "Authorization: Bearer $TOKEN" \
+  http://localhost:8080/api/swaps/nginx
+```
+
+```json
+{"status": "discarded", "name": "nginx"}
+```
+
+| Status | Meaning |
+|---|---|
+| `200` | Record discarded |
+| `400` | Invalid container name |
+| `404` | No unfinished update is recorded for that container |
+| `409` | An update of that container is running |
+
+Leave exactly one working container under `{name}` before discarding the record. There is no dashboard button for this yet.
+
+---
+
 ## Cluster
 
 All cluster endpoints require `settings.modify` permission.
@@ -886,92 +929,6 @@ curl -X POST -H "Authorization: Bearer $TOKEN" \
 ---
 
 ## Connectors
-
-### Portainer (Multi-Instance)
-
-Sentinel supports connecting to multiple Portainer instances simultaneously. Each instance is identified by a server-generated ID.
-
-#### Instance CRUD
-
-| Method | Path | Permission | Description |
-|---|---|---|---|
-| `GET` | `/api/portainer/instances` | `settings.modify` | List all configured instances (tokens redacted) |
-| `POST` | `/api/portainer/instances` | `settings.modify` | Add a new Portainer instance |
-| `PUT` | `/api/portainer/instances/{id}` | `settings.modify` | Update an existing instance (partial update) |
-| `DELETE` | `/api/portainer/instances/{id}` | `settings.modify` | Remove an instance |
-| `POST` | `/api/portainer/instances/{id}/test` | `settings.modify` | Test connectivity and populate endpoints |
-
-#### Endpoint Management
-
-| Method | Path | Permission | Description |
-|---|---|---|---|
-| `GET` | `/api/portainer/instances/{id}/endpoints` | `containers.view` | List endpoints for an instance |
-| `PUT` | `/api/portainer/instances/{id}/endpoints/{epid}` | `settings.modify` | Toggle endpoint enabled/blocked state |
-| `GET` | `/api/portainer/endpoints/{id}/containers` | `containers.view` | Containers for a specific endpoint (pass `?instance_id=` query param) |
-
-#### Create Instance
-
-```bash
-curl -X POST -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"name": "Production", "url": "https://portainer.example.com", "token": "ptr_your_api_token"}' \
-  http://localhost:8080/api/portainer/instances
-```
-
-**Response** (`201 Created`):
-
-```json
-{
-  "id": "1",
-  "name": "Production",
-  "url": "https://portainer.example.com",
-  "token": "***",
-  "enabled": true
-}
-```
-
-#### Update Instance
-
-Supports partial updates - only include fields you want to change.
-
-```bash
-curl -X PUT -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"name": "Production (renamed)", "enabled": false}' \
-  http://localhost:8080/api/portainer/instances/1
-```
-
-#### Test Instance
-
-Tests connectivity and auto-discovers endpoints. Endpoints on the local Docker socket are automatically blocked when the Portainer instance runs on the same host (to avoid duplicating direct monitoring). Endpoints whose Engine ID matches an existing local or cluster source are also auto-blocked.
-
-```bash
-curl -X POST -H "Authorization: Bearer $TOKEN" \
-  http://localhost:8080/api/portainer/instances/1/test
-```
-
-**Response** (`200 OK`):
-
-```json
-{
-  "success": true,
-  "endpoints": [
-    {"ID": 1, "Name": "local", "URL": "unix:///var/run/docker.sock"},
-    {"ID": 2, "Name": "remote-host", "URL": "tcp://192.168.1.x:2376"}
-  ]
-}
-```
-
-#### Update Endpoint
-
-Toggle an endpoint's enabled state, or force-allow a blocked endpoint.
-
-```bash
-curl -X PUT -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"enabled": true, "force_allow": true}' \
-  http://localhost:8080/api/portainer/instances/1/endpoints/2
-```
 
 ### Nginx Proxy Manager
 
