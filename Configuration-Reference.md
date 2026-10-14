@@ -21,7 +21,8 @@ If you still set `SENTINEL_PORTAINER_URL` or `SENTINEL_PORTAINER_TOKEN`, Sentine
 | `SENTINEL_IMAGE_BACKUP` | `false` | Tag old images before removal for rollback recovery. A value saved on the Settings page overrides this |
 | `SENTINEL_SHOW_STOPPED` | `false` | Include stopped containers in the dashboard |
 | `SENTINEL_HISTORY_RETENTION_DAYS` | `90` | Days of update history and activity log to keep. `0` keeps everything. Records of applied updates and rollbacks are never pruned. Pruning runs daily and at start-up. A value saved in **Settings > System Settings** (`history_retention_days`) wins |
-| `SENTINEL_REMOVE_VOLUMES` | `false` | Works like `docker compose up -V`: the updated container starts on fresh, empty anonymous volumes, and the old ones are deleted with the old container once the new one passes validation. Off keeps the old anonymous volumes and their data. Named volumes and bind mounts are never touched. A value saved on the Settings page overrides this. Agents read their own `SENTINEL_REMOVE_VOLUMES`; the server's setting does not reach them |
+| `SENTINEL_REMOVE_VOLUMES` | `false` | Works like `docker compose up -V`: the updated container starts on fresh, empty anonymous volumes, and the old ones are deleted with the old container once the new one passes validation. Off keeps the old anonymous volumes and their data. Named volumes and bind mounts are never touched. A value saved on the Settings page overrides this. For agents, the server's value is sent only with **Remove volumes on agents too**. Agents read their own `SENTINEL_REMOVE_VOLUMES`; the server's setting does not reach them |
+| `SENTINEL_SELF_CONTAINER` | _(empty)_ | Name or ID of this Sentinel container. Needed only when Sentinel cannot read its own container ID from the system (for example a custom hostname on a runtime that hides `/proc/self/mountinfo` and `/proc/self/cgroup`). Checked against the Docker API: the container must exist and carry `sentinel.self=true`, or self-update is refused with an error naming the variable |
 | `SENTINEL_DEPS` | `true` | Dependency-aware updates (respects container links and depends_on ordering). Compose `depends_on` dependents are restarted after their dependency is updated only when the entry has `restart: true` |
 | `SENTINEL_HOST` | _(auto-detected)_ | Docker host IP or hostname, used for port links in the dashboard |
 
@@ -30,7 +31,7 @@ If you still set `SENTINEL_PORTAINER_URL` or `SENTINEL_PORTAINER_TOKEN`, Sentine
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `SENTINEL_POLL_INTERVAL` | `6h` | How often to scan for updates (Go duration: `30m`, `1h`, `6h`) |
-| `SENTINEL_GRACE_PERIOD` | `30s` | Wait time after starting a new container before health-checking |
+| `SENTINEL_GRACE_PERIOD` | `30s` | Wait time after starting a new container before health-checking. Also read by agents, and a container's `sentinel.grace-period` label wins |
 | `SENTINEL_SCHEDULE` | _(empty)_ | Global cron expression for scan scheduling (overrides poll interval when set) |
 | `SENTINEL_MAINTENANCE_WINDOW` | _(empty)_ | Time-range expression restricting when auto-updates can run. Daily: `02:00-06:00`. Weekly: `Sun 02:00-Sun 06:00`. Multiple windows: comma-separated |
 | `SENTINEL_SCAN_CONCURRENCY` | `1` | Number of parallel registry checks per scan cycle (max 50) |
