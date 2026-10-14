@@ -51,6 +51,9 @@ docker cp sentinel:/data/sentinel.db ./sentinel-backup.db
 - **Behind a reverse proxy,** set `SENTINEL_TRUSTED_PROXIES` to the proxy's address so failed logins are counted per client.
 - **Enrolment tokens are longer:** they end with the fingerprint of the server's CA. Copy the whole token. Agents before v3.0.0 can use the new tokens.
 - **Cluster agents receive the server's settings** (image cleanup, image backup, hooks, dependency awareness). An agent's own environment wins. The server's Remove volumes setting is sent to agents only if **Remove volumes on agents too** is turned on (off by default). Lifecycle hooks now run on agents.
+- **New "Update Skipped" notification** (a pre-update hook exited 75). It is on for channels that receive all events; a channel with a saved event list needs it ticked.
+- **Self-update with two Sentinels on one host** now refuses rather than guess which one to swap. If Sentinel cannot read its own container ID, set `SENTINEL_SELF_CONTAINER`.
+- **Agents now validate and roll back** a new container like the hub does (grace period, healthcheck), with `SENTINEL_GRACE_PERIOD` / `sentinel.grace-period` honoured on agents.
 - **Self-update works with published ports** (the Docker socket must be mounted in the Sentinel container).
 - **Unreadable environment values are logged** at start-up and the default is used. `SENTINEL_CLUSTER_PORT` is now honoured.
 - A container that had no hostname of its own gets a new one when updated (its own short ID), and compose `depends_on` dependents are restarted only with `restart: true`.
