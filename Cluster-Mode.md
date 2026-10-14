@@ -275,6 +275,12 @@ Notifications are sent when an update of a remote container is available, starts
 
 [Lifecycle hooks](Lifecycle-Hooks) run around a remote update exactly as around a local one. The hooks saved on the server for that container win over its `sentinel.hook.*` labels. The pre-update hook runs in the old container before anything changes (exit 75 skips the update; any other failure aborts it) and the post-update hook runs in the new container (a failure is reported with the result). They follow the hooks setting, which the server sends to its agents. A rollback runs no hooks.
 
+### Validation and Rollback on Agents
+
+An agent validates a new container as the server does for its own: it waits the grace period (the server's, the agent's `SENTINEL_GRACE_PERIOD`, or the container's `sentinel.grace-period` label), then checks the container is still running and, with a healthcheck, healthy. Otherwise it puts the old container back and reports a rollback, with the reason (exit code, restart count or healthcheck output). The server notifies the failure and the rollback and applies its rollback policy to the container, as for a local rollback. A container on another host has a **Rollback** button on its page when the hub knows what it ran before its last update; the confirm names the host and the image it goes back to. Rollbacks are recorded in History as rollbacks and notified.
+
+An agent's self-update is reported by the agent that comes back (the new version, or the old one put back); the server records one row and sends one notification, and records a failure after 10 minutes without an outcome.
+
 ### Crash Recovery
 
 Agents run every update through the same journalled swap as the server does, with the journal kept in the agent's database (`SENTINEL_DB_PATH`). If an agent is killed part way through an update (restart, crash, host reboot), the update is finished or undone when the agent starts again, and retried every minute until it is resolved. Until then the agent refuses other updates of that container.
