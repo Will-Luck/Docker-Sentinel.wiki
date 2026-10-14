@@ -148,6 +148,8 @@ Divided into tabs:
 | Image cleanup | Remove old images after a successful update |
 | Dependency-aware ordering | Topologically sort updates by `sentinel.depends-on` declarations |
 
+On every Settings page, each setting shows the value in effect and whether it is saved or comes from the environment. Apply and Save buttons send nothing while they show what was loaded, so an untouched save cannot turn an environment value into a saved override. Toggles that the environment can also set say when they now override it. A History scan summary counts every container and service a scan looks at in exactly one figure, with "check failed" as its own.
+
 ### Notification Channels
 
 ![Notifications](images/settings-notifications.png)

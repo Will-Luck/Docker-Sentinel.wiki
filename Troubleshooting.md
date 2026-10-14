@@ -139,6 +139,10 @@ Accounts are bound to the provider's issuer and subject. See [Authentication and
 
 If failed logins from one client block everyone, Sentinel is seeing the proxy's address for every client. Set `SENTINEL_TRUSTED_PROXIES`.
 
+### Self-update refuses: "cannot tell which container this is"
+
+Sentinel finds its own container by the ID in `/proc/self/mountinfo`, then `/proc/self/cgroup`, then the hostname. With two Sentinel containers on one host it refuses rather than guess, and changes nothing. If none of these works, set `SENTINEL_SELF_CONTAINER` to this container's name or ID (the container must carry `sentinel.self=true`).
+
 ### Rollback not available
 
 Rollback requires a pre-update snapshot taken by Sentinel. If the container was never updated by Sentinel, no snapshot exists. Check available disk space; snapshot data is stored in BoltDB.
