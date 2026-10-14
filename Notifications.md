@@ -157,13 +157,16 @@ Always enabled. Writes every event as a structured log line at INFO level. This 
 | `version_available` | A newer tagged version is found (e.g. v1.2.3 to v1.2.4) |
 | `update_started` | An update pull and container restart has begun |
 | `update_succeeded` | The container restarted successfully with the new image |
-| `update_failed` | The update attempt failed |
+| `update_failed` | The update attempt failed. The message gives the reason (for a failed validation: the exit code, restart count or health status) |
+| `update_skipped` | A pre-update hook exited 75 and skipped the update; names the container (and host) and the reason |
 | `rollback_succeeded` | A rollback completed successfully |
 | `rollback_failed` | A rollback attempt failed |
 | `container_state` | A container's running state changed (started/stopped) |
 | `digest` | Daily digest summary of pending updates |
 
-Each channel can be configured to receive any subset of these events. Channels with no event filter receive all events.
+Each channel can be configured to receive any subset of these events. Channels with no event filter receive all events, including `update_skipped`. A channel that already has a saved event list needs **Update Skipped** ticked to get it. It also appears in the template editor.
+
+Remote updates and rollbacks notify as "name on host". A refused remote update (signature check) joins the one notification a scan sends for all refused updates; one refused from the dashboard sends none. A rollback from the dashboard or API sends "rollback succeeded" or "rollback failed".
 
 ---
 
@@ -192,7 +195,7 @@ Consolidated report of all pending updates sent at a scheduled time.
 | Time | 09:00 | Local time of day for delivery |
 | Frequency | Daily | How often the digest fires |
 
-The digest and batched summaries list every container (MQTT payloads carry a `container_names` list). The digest runs even with `SENTINEL_WEB_ENABLED=false`, so containers in digest-only mode still produce notifications on a headless install.
+The digest and batched summaries list every container (each remote update once, as "name on host") (MQTT payloads carry a `container_names` list). The digest runs even with `SENTINEL_WEB_ENABLED=false`, so containers in digest-only mode still produce notifications on a headless install.
 
 Trigger a digest immediately:
 
