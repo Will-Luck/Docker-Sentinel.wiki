@@ -22,3 +22,4 @@
 - [REST API Reference](REST-API-Reference)
 - [Upgrade Guide](Upgrade-Guide)
 - [Troubleshooting](Troubleshooting)
+- [Known Limits](Known-Limits)

@@ -32,6 +32,7 @@ A container update orchestrator with a web dashboard, written in Go. Monitors Do
 | [Lifecycle Hooks](Lifecycle-Hooks) | Pre/post-update hooks and Docker-Guardian integration |
 | [Upgrade Guide](Upgrade-Guide) | Version-to-version upgrade notes and breaking changes |
 | [Troubleshooting](Troubleshooting) | Common issues, debug logging, and diagnostics |
+| [Known Limits](Known-Limits) | Known behaviour that is deliberate or not fixed yet, and what to do |
 
 ## Links
 
