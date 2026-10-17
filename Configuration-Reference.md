@@ -69,7 +69,7 @@ Both `SENTINEL_TLS_CERT` and `SENTINEL_TLS_KEY` must be set together, or both le
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `SENTINEL_WEBAUTHN_RPID` | _(empty)_ | Relying Party ID, typically the hostname (e.g. `sentinel.example.com`). Required to enable passkeys |
+| `SENTINEL_WEBAUTHN_RPID` | _(empty)_ | Relying Party ID: the hostname with a dot (e.g. `sentinel.example.com`) or `localhost`. Required to enable passkeys. From 3.1.0 an IP address or a single-label name (`sentinel`) turns passkeys off at startup |
 | `SENTINEL_WEBAUTHN_DISPLAY_NAME` | `Docker-Sentinel` | Display name shown by authenticators during registration |
 | `SENTINEL_WEBAUTHN_ORIGINS` | _(empty)_ | Comma-separated list of allowed origins (e.g. `https://sentinel.example.com`). Required when RPID is set |
 

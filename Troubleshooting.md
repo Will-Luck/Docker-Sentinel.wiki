@@ -70,6 +70,7 @@ The dashboard **Rate Limits** stat card shows remaining quota. Add Docker Hub cr
 ### WebAuthn not working
 
 - `SENTINEL_WEBAUTHN_RPID` must match your domain exactly (e.g. `sentinel.example.com`).
+- From 3.1.0 the RPID must be a hostname with a dot, or `localhost`. With an IP address or a single-label name (`sentinel`) Sentinel starts with passkeys turned off and logs `passkeys disabled: ...`.
 - `SENTINEL_WEBAUTHN_ORIGINS` must include the full origin with scheme (e.g. `https://sentinel.example.com`). Multiple origins are comma-separated.
 - WebAuthn requires HTTPS (localhost is exempt).
 

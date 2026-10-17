@@ -36,6 +36,13 @@ docker cp sentinel:/data/sentinel.db ./sentinel-backup.db
 
 ## Version History
 
+### 3.1.0
+
+- **Passkey RPID rule.** `SENTINEL_WEBAUTHN_RPID` must be a hostname with a dot (for example `sentinel.example.com`) or `localhost`. An IP address never worked for passkeys, because browsers refuse it. A single-label name such as `sentinel` did work in 3.0 and is now refused, so passkeys registered under such a name stop working. With an RPID it cannot use, Sentinel starts with passkeys turned off and logs `passkeys disabled: ...`. Password and SSO sign-in are not affected. To keep passkeys, set a hostname with a dot, open Sentinel under that name, and register your passkeys again.
+- **Register a passkey again if passkey sign-in never worked with it.** Earlier versions did not ask the authenticator to keep a discoverable passkey, so a security key could store one that Sentinel's passkey sign-in cannot find. Remove it on the **My Account** page (user menu) and register it again. Passkeys kept by a password manager or by the browser's own passkey store are discoverable already and keep working.
+- **Rare key types:** a stored passkey with an unusual key and algorithm pairing may no longer be accepted. Register it again.
+- **Agents follow Docker events**, so a container removed, renamed, stopped or started on an agent host shows on the server within seconds instead of at the next 5 minute resend. If the agent reaches Docker through a socket proxy, allow the events endpoint (on docker-socket-proxy that is `EVENTS=1`, its default). Without it the agent logs a warning and falls back to the 5 minute resend.
+
 ### 3.0.0
 
 - **Portainer connector removed.** Sentinel no longer scans or updates containers through the Portainer API, and the Portainer pages, settings and `/api/portainer/*` endpoints are gone. To keep monitoring those hosts, run a Sentinel agent on each one (see [Cluster Mode](Cluster-Mode)). Saved Portainer settings stay in the database, so downgrading restores them. Queued Portainer updates are dropped at startup, and `SENTINEL_PORTAINER_URL` / `SENTINEL_PORTAINER_TOKEN` are ignored with a warning.

@@ -77,11 +77,11 @@ FIDO2 passwordless authentication via hardware keys, biometrics, or platform aut
 
 | Variable | Purpose | Example |
 |----------|---------|---------|
-| `SENTINEL_WEBAUTHN_RPID` | Relying Party ID, must match the host serving the UI | `sentinel.example.com` |
+| `SENTINEL_WEBAUTHN_RPID` | Relying Party ID, must match the host serving the UI: a hostname with a dot, or `localhost` | `sentinel.example.com` |
 | `SENTINEL_WEBAUTHN_ORIGINS` | Comma-separated allowed origins | `https://sentinel.example.com` |
 | `SENTINEL_WEBAUTHN_DISPLAY_NAME` | Human-readable site name shown in authenticator prompts | `Docker Sentinel` |
 
-When at least one passkey is registered, a **Use passkey** option appears on the login page. Multiple passkeys can be registered per account. Manage them under **Settings > Security**.
+When at least one passkey is registered, a **Use passkey** option appears on the login page. Multiple passkeys can be registered per account. Manage them on the **My Account** page (user menu).
 
 WebAuthn ceremonies (registration and assertion) have a 60-second TTL. If the user does not complete the ceremony within that window, it expires and must be restarted.
 
